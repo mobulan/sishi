@@ -170,3 +170,13 @@
  .matrix td b {font-size:15px}
  .matrix td small {font-size:10px}
 }
+
+.draft-reminder {width:100%;text-align:left}
+.leg-fields {border:none;padding:0;margin:0;min-inline-size:0}
+.leg-title {align-items:center;overflow-wrap:anywhere}
+.leg-title input {margin:0}
+.leg-preview:not(:empty) {display:block;margin-top:8px}
+@media (max-width:380px) {
+  .modal-actions .btn {padding-inline:9px}
+  .modal-actions .link svg {display:none}
+}

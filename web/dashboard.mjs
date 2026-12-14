@@ -129,6 +129,7 @@ export function dashboard() {
     btn('record','记一笔','primary desktop','plus'),syncLabel())
   return `${top}
     ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
+    ${S.book.draft?`<button class="reminder draft-reminder" type="button" ${act('resume-draft')}>${icon('swap')} ${short(S.book.draft.created)} 调仓清单 · ${S.book.draft.events.length} 笔待核对 ${icon('right',16)}</button>`:''}
     <div class="dashboard-grid">${hero()}${allocation()}</div>
     ${holdings()}`
 }

@@ -71,3 +71,26 @@ test('稳定样本压力回归，计划净额、份额、余额和本金守恒',
   assert(y.cash>=0 && y.assets.every(a=>a.qty>=0))
  }
 })
+
+import {stageDraft,confirmLegs} from '../web/core/strategy.mjs'
+test('待核对清单不改变持仓和本金，按实际回单跨日分批确认',()=>{
+  const b=setup([250,250,250,250])
+  const p=propose(b,replay(b,{},{},d),400,'smart',d)
+  const staged=stageDraft(b,p)
+  assert.equal(replay(staged,{},{},d).total,1000)
+  assert.equal(staged.events.length,0)
+  assert.throws(()=>stageDraft(staged,p),/已有/)
+  const one=confirmLegs(staged,staged.draft,[p.events[0]])
+  assert.equal(one.draft.events.length,4)
+  assert.equal(replay(one,{},{},d).cash,400)
+  assert.throws(()=>confirmLegs(one,p,p.events),/变动/)
+  const end='2024-01-03'
+  const done=confirmLegs(one,one.draft,one.draft.events.map(e=>({...e,d:end})))
+  assert.equal(done.draft,undefined)
+  const v=replay(done,{},{},end)
+  assert.equal(v.cash,0);assert.equal(v.capital,1400);assert.equal(v.total,1400)
+  assert.deepEqual(v.rows.map(r=>r.capital),[1000,1400,1400])
+  assert.throws(()=>replay({...done,draft:staged.draft},{},{},end),/清单/)
+  assert.throws(()=>replay({...staged,assets:[]},{},{},end),/清单/)
+  assert.throws(()=>replay(confirmLegs(staged,p,p.events.slice(1)),{},{},d),/余额不足/)
+})

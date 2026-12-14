@@ -1,7 +1,7 @@
-import {S,copyBook,setActions,openModal,save,nextDay,toast} from './state.mjs'
+import {S,copyBook,setActions,openModal,save,nextDay,confirmBox,showError} from './state.mjs'
 import {today,actions,unit,exchange,round,requireThat as check,units} from './core/base.mjs'
 import {replay,settlement} from './core/ledger.mjs'
-import {propose,buyFromAmount} from './core/strategy.mjs'
+import {propose,buyFromAmount,stageDraft,confirmLegs} from './core/strategy.mjs'
 import {esc,$,all,act,btn,icon,segment,num,select,dateField,amountStat,money,price,qty,pct,fmt,note,empty,tag,csvFile,groupColor} from './ui.mjs'
 import {assetBy} from './transactions.mjs'
 
@@ -46,13 +46,13 @@ function rebalance(state={direction:S.view.triggered.length?'full':'in',amount:'
        ${select('method','分配方式',[['smart','智能判断'],['gap',state.direction==='in'?'优先填坑':'优先削峰'],['target','按目标比例']],state.method)}
     </div>
     <div id="proposal" class="stack"></div>`,
-   {size:'medium',ok:'核对实际成交',footer:btn('draft-csv','导出清单','link','download'),
+   {size:'medium',ok:'核对实际成交',footer:btn('draft-save','保存待办','link','clock'),
     mount(form){
       const el=form.elements
       const body=$('#proposal')
       const ready=ok=>{
         $('#submit',form).disabled=!ok
-        $('[data-act=draft-csv]',form).disabled=!ok
+        $('[data-act=draft-save]',form).disabled=!ok
       }
       function update() {
         state.amount=el.flow.value
@@ -81,7 +81,7 @@ function rebalance(state={direction:S.view.triggered.length?'full':'in',amount:'
             <span class="hint">${explanation(p,state)}</span></div>
             ${projection(p,result)}
             ${p.warnings.length?note(p.warnings.map(esc).join('<br>'),'warn'):''}
-            <div class="split"><h3>操作清单</h3><span class="hint">按当前报价，未扣手续费</span></div>
+            <div class="split"><h3>操作清单</h3>${btn('draft-csv','导出清单','link','download')}</div><span class="hint">按当前报价，未扣手续费。可先保存待办，成交后再核对。</span>
             <div>${p.events.length?draftRows(p):empty('当前无可执行的调整')}</div>`
           ready(p.events.length>0)
         }catch(e){body.innerHTML=note(esc(e.message),'warn')}
@@ -91,64 +91,95 @@ function rebalance(state={direction:S.view.triggered.length?'full':'in',amount:'
         const target=e.target.closest('[data-act]')
         if(target?.dataset.act==='direction')rebalance({...state,direction:target.dataset.id})
         if(target?.dataset.act==='draft-csv' && plan)csvFile('四时调仓清单',plainSheet(plan))
+        if(target?.dataset.act==='draft-save' && plan) {
+          const keep=()=>save(stageDraft(S.book,plan,true),'已保存到概览，持仓和本金不变')
+          if(S.book.draft)confirmBox('替换待核对清单？','上一份清单尚有 '+S.book.draft.events.length+' 笔未确认。替换仅清除这些待办，不影响已入账的记录。','替换清单',keep,true,()=>rebalance(state))
+          else keep().catch(showError)
+        }
       })
       update()
     },submit:()=>{if(plan)review(plan,state)}})
 }
 
 function review(plan,state) {
+  const stored=!!plan.created
   const fields=plan.events.map((e,i)=>{
-    const a=assetBy(e.asset)
-    if(!a)return `<div class="panel stack" data-leg="${i}">${num('amount',actions[e.type]+'金额（元）',e.amount,'min="0.01"')}</div>`
-    const buy=e.type==='buy',fund=buy&&!exchange(a)
-    return `<div class="panel stack tight" data-leg="${i}"><div class="row-gap">${tag(actions[e.type],buy?'pale':'sun')}<b>${esc(a.name)}</b></div>
-     <div class="fields">
-       ${fund?num('amount','实际扣款（元）',e.amount,'min="0.01"'):''}
-       ${num('price','确认单价',e.price,'min="0.000001" '+(a.kind==='money'?'readonly':''))}
-       ${num('qty','实际'+unit(a)+'数',e.qty,'min="0.000001"')}
-       ${num('fee','手续费（元）',e.fee,'min="0"')}
-     </div>
-     <span class="hint leg-preview"></span>
+    const a=assetBy(e.asset), buy=e.type==='buy',fund=a&&buy&&!exchange(a)
+    const title=a?esc(a.name):'可用余额'
+    return `<div class="panel stack tight" data-leg="${i}">
+      <label class="checkline leg-title"><input type="checkbox" name="include" checked>
+        ${tag(actions[e.type],buy||e.type==='deposit'?'pale':'sun')}<b>${title}</b></label>
+      <fieldset class="leg-fields">
+        <div class="fields">
+          <div class="leg-date" hidden>${dateField('confirmed','确认日期',today(),nextDay(S.book))}</div>
+          ${!a?num('amount',actions[e.type]+'金额（元）',e.amount,'min="0.01"'):`
+          ${fund?num('amount','实际扣款（元）',e.amount,'min="0.01"'):''}
+          ${num('price','确认单价',e.price,'min="0.000001" '+(a.kind==='money'?'readonly':''))}
+          ${num('qty','实际'+unit(a)+'数',e.qty,'min="0.000001"')}
+          ${num('fee','手续费（元）',e.fee,'min="0"')}`}
+        </div>
+        <span class="hint leg-preview"></span>
+      </fieldset>
     </div>`
   }).join('')
-  openModal('核对实际成交',`${note('请按真实回单校对日期、单价、份额和费用。若各笔在不同日期确认，请改用「记一笔」分开记录。这里不会向平台下单。','warn')}
-    ${dateField('day','统一确认日期',today(),nextDay(S.book))}
+  openModal('核对实际成交',`${note((stored?'清单保存于 '+plan.created+'，价格仍为当时的参考值。':'')+'只勾选已完成的操作，未勾选的将保留在概览待办中。请按实际回单核对，四时不会下单。','warn')}
+    <div class="split"><label class="checkline"><input type="checkbox" name="separate">分别填写日期</label>
+    ${stored?btn('draft-csv','导出清单','link','download'):''}</div>
+    <div id="common-date">${dateField('day','统一确认日期',today(),nextDay(S.book))}</div>
     ${fields}
     <div class="panel fields" id="final-balances"></div>
-    <label class="checkline"><input type="checkbox" required>以上存取与交易已在平台完成，我已核对成交信息</label>`,
-    {ok:'整批记账',size:'medium',back:()=>rebalance(state),
+    <label class="checkline"><input type="checkbox" name="checked" required>所选存取与交易已在平台完成，我已核对成交信息</label>`,
+    {ok:'整批记账',size:'medium',back:stored?null:()=>rebalance(state),
+      footer:stored?btn('drop-draft','清除待办','link danger-text','trash'):'',
       mount(form){
+        const legs=all('[data-leg]',form)
         const update=e=>{
+          const separate=form.elements.separate.checked
+          $('#common-date',form).hidden=separate
+          form.elements.day.disabled=separate
+          for(const row of legs) {
+            const include=$('[name=include]',row).checked
+            const fields=$('fieldset',row)
+            fields.hidden=fields.disabled=!include
+            const date=$('[name=confirmed]',row)
+            $('.leg-date',row).hidden=date.disabled=!separate
+            if(e?.target.name==='separate' && separate)date.value=form.elements.day.value
+          }
           const leg=e?.target.closest('[data-leg]')
           if(leg){
             const tx=plan.events[+leg.dataset.leg]
             const a=assetBy(tx.asset)
-            if(a && e.target.name!=='qty' && tx.type==='buy' && !exchange(a)) {
+            if(a && ['amount','price','fee'].includes(e.target.name) && tx.type==='buy' && !exchange(a)) {
               $('[name=qty]',leg).value=buyFromAmount(a,+$('[name=amount]',leg).value,+$('[name=price]',leg).value,+$('[name=fee]',leg).value).qty
             }
           }
           const items=readLegs(form,plan)
           const output=$('#final-balances',form)
+          const submit=$('#submit',form)
+          submit.textContent=items.length===legs.length?'整批记账':'确认 '+items.length+' 笔'
           try{
-            const result=replay({...S.book,events:[...S.book.events,...items]},S.market,S.quotes)
+            const result=replay(confirmLegs(S.book,plan,items),S.market,S.quotes)
             output.innerHTML=amountStat('记账后余额（元）',money(result.cash))+amountStat('记账后本金（元）',money(result.capital))
-            $('#submit',form).disabled=false
-          }catch(err){output.innerHTML=`<div class="full warning">${esc(err.message)}</div>`;$('#submit',form).disabled=true}
+            submit.disabled=false
+          }catch(err){output.innerHTML=`<div class="full warning">${esc(err.message)}</div>`;submit.disabled=true}
         }
         form.addEventListener('input',update)
+        form.addEventListener('click',e=>{
+          if(e.target.closest('[data-act="draft-csv"]'))csvFile('四时调仓清单',plainSheet(plan))
+        })
         update()
       },
       submit:async(fd,form)=>{
-        const b=copyBook()
-        b.events.push(...readLegs(form,plan))
-        await save(b,'调仓已记账，可在交易账本中整批撤回')
+        const b=confirmLegs(S.book,plan,readLegs(form,plan))
+        await save(b,b.draft?'已记账，另有 '+b.draft.events.length+' 笔待核对':'调仓已记账，可在交易账本中撤回')
       }
     })
 }
 function readLegs(form,plan) {
-  return all('[data-leg]',form).map(row=>{
-    const tx={...plan.events[+row.dataset.leg],d:form.elements.day.value}
-    for(const input of all('input',row))tx[input.name]=Number(input.value)
+  return all('[data-leg]',form).filter(row=>$('[name=include]',row).checked).map(row=>{
+    const d=form.elements.separate.checked?$('[name=confirmed]',row).value:form.elements.day.value
+    const tx={...plan.events[+row.dataset.leg],d}
+    for(const input of all('input[type=number]',row))tx[input.name]=Number(input.value)
     const a=assetBy(tx.asset)
     if(a){
       if(tx.type==='buy' && exchange(a))tx.amount=round(round(tx.price*tx.qty)+tx.fee)
@@ -157,4 +188,10 @@ function readLegs(form,plan) {
     return tx
   })
 }
-setActions({rebalance:()=>rebalance()})
+setActions({
+  rebalance:()=>rebalance(),
+  'resume-draft':()=>review(S.book.draft),
+  'drop-draft':()=>confirmBox('清除待核对清单？','已确认的记录、持仓和本金不会改变。','清除待办',async()=>{
+    const b=copyBook();delete b.draft;await save(b,'已清除清单')
+  },true,()=>review(S.book.draft))
+})

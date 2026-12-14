@@ -22,7 +22,7 @@ export function validate(book, end = today()) {
   check(validNum(book.cash,0) && round(book.cash)===book.cash, '期初可用余额无效')
   const groups = ids(book.groups,24,'资产类别')
   const assets = ids(book.assets,150,'标的')
-  ids(book.events,50000,'流水')
+  const eventIDs=ids(book.events,50000,'流水')
   ids(book.plans,300,'定投')
   check(groups.has(book.cashGroup), '请保留余额对应的现金类别')
   check(book.groups.every(g=>label(g.name,20) && validNum(g.target,0,1)) &&
@@ -52,8 +52,18 @@ export function validate(book, end = today()) {
   }
   check(!last || last===book.base,'期初日期与历史末行不一致')
   const periods=new Set()
-  for(const e of book.events) {
-    check(isDate(e.d) && e.d>=book.base && (!last || e.d>last) && e.d<=end,
+  const staged=book.draft?.events
+  if(book.draft!=null){
+    const pendingIDs=ids(staged,302,'待核对清单')
+    check(isDate(book.draft.created) && book.draft.created<=end && staged.length>0 &&
+      [...pendingIDs].every(id=>!eventIDs.has(id)) &&
+      staged.every(e=>idOK(e.batch) && e.batch===staged[0].batch && !e.plan && !e.outside &&
+        ['deposit','withdraw','buy','sell'].includes(e.type) && (e.type==='buy'||e.type==='sell'?assets.has(e.asset):!e.asset)),
+      '待核对清单无效或已经记账')
+  }
+  for(const e of staged?[...book.events,...staged]:book.events) {
+    check(e.batch==null || idOK(e.batch),'调仓批次编号无效')
+    check(isDate(e.d) && e.d>=book.base && (!last || e.d>last || !eventIDs.has(e.id)) && e.d<=end,
       '流水日期必须在期初'+(last?'之后':'当天或以后')+'且不晚于今天')
     check(Object.hasOwn(actions,e.type) && (e.note==null || typeof e.note==='string' && e.note.length<=300),'流水类型或备注无效')
     check(e.outside==null || typeof e.outside==='boolean','资金来源无效')

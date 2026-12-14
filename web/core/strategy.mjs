@@ -132,3 +132,29 @@ export function propose(book, view, flow, mode='smart', d=today()) {
   if(balance<0)warnings.push('预计到账不足，还差 '+(-balance).toFixed(2)+' 元，请调整卖出数量')
   return {...plan,events,balance,warnings}
 }
+
+// A saved proposal is deliberately separate from the journal. Only the lines
+// explicitly selected at confirmation become events. Each carries a stable ID.
+export function stageDraft(book,plan,replace=false) {
+  check(!book.draft || replace,'已有待核对的清单，请先处理或确认替换')
+  check(plan.events?.length,'清单没有可保存的操作')
+  return {...book,draft:{created:plan.created||plan.events[0].d,events:structuredClone(plan.events)}}
+}
+
+export function confirmLegs(book,plan,selected) {
+  check(selected.length,'请选择本次已完成的操作')
+  const byID=new Map(selected.map(e=>[e.id,e]))
+  const already=new Set(book.events.map(e=>e.id))
+  const remaining=[],confirmed=[]
+  for(const source of plan.events) {
+    const item=byID.get(source.id)
+    if(!item){remaining.push(source);continue}
+    check(!already.has(item.id) && source.type===item.type && source.asset===item.asset && source.batch===item.batch,
+      '清单已有变动，请重新载入')
+    confirmed.push(item)
+  }
+  check(confirmed.length===selected.length,'有重复或不属于清单的记录')
+  const next={...book,events:[...book.events,...confirmed]}
+  if(book.draft?.events[0].batch===plan.events[0].batch)delete next.draft
+  return remaining.length?stageDraft(next,{created:plan.created||plan.events[0].d,events:remaining}):next
+}
