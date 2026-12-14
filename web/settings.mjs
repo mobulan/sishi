@@ -8,18 +8,18 @@ import {esc,$,all,act,btn,icon,iconBtn,select,input,dateField,num,fmt,money,pric
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
 function settings() {
-  openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.local?'本机账本':'手机访问','pale')}</div>
+  openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
   <div class="menu">
   ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
   ${menuEntry('sources','refresh','行情与手动报价')}
-  ${S.local?menuEntry('share','phone','手机访问','同一局域网内临时连接'):''}
+  ${S.local&&!S.portable?menuEntry('share','phone','手机访问','同一局域网内临时连接'):''}
   ${menuEntry('backup','download','导出完整备份','包含账本、历史和已缓存的行情')}
   ${menuEntry('csv','book','导出 CSV 明细')}
-  ${S.local?menuEntry('previous','clock','恢复历史版本','保留最近 30 次保存前的账本')+menuEntry('restore','upload','导入四时备份')+menuEntry('excel','upload','从 Excel 迁移','读取原模板的历史和期初持仓'):''}
+  ${S.local?menuEntry('previous','clock','恢复历史版本','保留最近 30 次保存前的账本')+menuEntry('restore','upload','导入四时备份')+(S.portable?'':menuEntry('excel','upload','从 Excel 迁移','读取原模板的历史和期初持仓')):''}
   ${menuEntry('method','info','收益口径与使用说明')}
-  ${S.local?menuEntry('exit','power','关闭本机服务','','','danger-text'):''}
-  </div><div class="version">四时 v${esc(S.app)}　数据保存在电脑的 data 目录</div>`)
+  ${S.local&&!S.portable?menuEntry('exit','power','关闭本机服务','','','danger-text'):''}
+  </div><div class="version">四时 v${esc(S.app)}　${S.portable?'仅存当前浏览器，请定期备份':'数据保存在电脑的 data 目录'}</div>`)
 }
 function targets(create=false) {
   const book=create?blankBook():copyBook()
@@ -69,6 +69,7 @@ function targets(create=false) {
       book.groups=all('[data-group]',form).map(el=>({id:el.dataset.group,name:$('[name=category]',el).value.trim(),target:+$('[name=target]',el).value/100}))
       book.threshold=+fd.get('threshold')/100;book.rf=+fd.get('rf')/100
       if(!book.archive.length){book.base=fd.get('base');book.cash=+fd.get('cash')}
+      S.backtest=null
       await save(book,create?'组合已创建':'组合规则已保存')
       if(create)S.actions.find()
     }})
@@ -100,7 +101,7 @@ function sources() {
   openModal('行情详情',`<div class="stack tight">${S.view.assets.map(a=>`<div class="line">
     <div><b>${esc(a.name)}</b><small>${esc(code(a))}　${esc(S.market[a.key]?.source||a.source)}</small>
     <small>${a.kind==='money'?'万份收益 '+fmt(a.rate,4):'已公布 '+price(a.reported)}　${esc(a.published||'—')}</small>
-    ${a.quote?`<small>${esc(a.quote.source)} ${price(a.price)}　${esc(a.quote.d)} ${esc(a.quote.t)}</small>`:''}
+    ${a.quote?`<small>${esc(a.quote.source)} ${price(a.price)}　${esc(a.quote.d)} ${esc(a.quote.t)}</small>`:a.kind==='fund' && a.published<today()?'<small>暂无当日估算，沿用已公布净值</small>':''}
     ${S.issues[a.key]?`<small class="warning">${esc(S.issues[a.key])}</small>`:''}</div>
     ${a.kind!=='money'?btn('manual-price','补价','small-outline','',a.id):tag('按日计息')}</div>`).join('')||empty('没有已添加的标的')}</div>
     ${note('开页时补齐历史，交易时段前台约每分钟检查一次报价。估值早于或等于已公布净值日期时不覆盖净值。货币基金按万份收益估算每日再投。')}

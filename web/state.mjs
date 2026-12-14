@@ -1,13 +1,15 @@
-import {api} from './api.mjs'
+import {api,portable} from './api.mjs'
 import {replay} from './core/ledger.mjs'
-import {today, isCode, blankBook} from './core/base.mjs'
+import {today, isCode, weekday, validNum} from './core/base.mjs'
 import {validateSeries} from './core/validation.mjs'
 import {localTime, $, esc, btn, iconBtn} from './ui.mjs'
 import {mountCharts} from './charts.mjs'
 
+let hidden=false
+try {hidden=localStorage.getItem('sishi:hidden')==='true'} catch {/* Local preferences are optional. */}
 export const S={
-  book:null, version:'', local:true, damaged:false, market:{}, quotes:{}, view:null,
-  page:'home', range:'all', metric:'growth', hidden:localStorage.getItem('sishi:hidden')==='true',
+  portable,book:null, version:'', local:true, damaged:false, market:{}, quotes:{}, view:null,
+  page:'home', range:'all', metric:'growth', hidden,
   updated:'', group:'', issues:{}, syncing:false, syncSeq:0, offline:false, writing:false,
   analysis:'actual', statsRange:'all', txFilter:'', txCount:30, demo:false,
   render:()=>{}, actions:{}, dialog:null
@@ -82,7 +84,7 @@ export async function save(next, message='已保存', opts={}) {
     const r=await api('book',{book:next,version:S.version,repair:!!opts.repair})
     S.book=next;S.version=r.version;S.damaged=false;S.view=view
     if(opts.replace || wasEmpty) {
-      S.group='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual'
+      S.group='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual';S.backtest=null
       if(location.hash)history.replaceState(null,'',location.pathname)
     }
     if(S.group&&!next.groups.some(g=>g.id===S.group))S.group=''
@@ -92,7 +94,10 @@ export async function save(next, message='已保存', opts={}) {
   } finally {S.writing=false}
 }
 export async function load(initial=false) {
-  const response=await api('book')
+  const oldVersion=S.version
+  const response=await api(initial?'book':'book?version='+encodeURIComponent(oldVersion))
+  S.disconnected=false
+  if(!initial && oldVersion!==S.version)return
   if(!initial && (S.writing||response.version===S.version))return
   if(!initial && modal().open) {
     if(!S.conflict){S.conflict=true;toast('其他设备已更新账本，请关闭弹窗后刷新',true)}
@@ -101,9 +106,22 @@ export async function load(initial=false) {
   S.conflict=false
   S.local=response.local;S.app=response.app;S.version=response.version;S.damaged=response.damaged
   S.book=response.book
-  try{recalc()}catch(e){S.damaged=true;S.book=null;S.reason=e.message}
+  try{
+    // A historical sale of reinvested cash can depend on distributions. Load
+    // cached series before validating the replay, including on an offline restart.
+    if(S.book) {
+      const latest={}
+      await pool(S.book.assets.filter(a=>isCode(a.key)),async a=>{
+        try{latest[a.key]=await requestSeries(a.key,'cache')}catch{
+          if(S.book.events.some(e=>e.asset===a.id))try{latest[a.key]=await requestSeries(a.key)}catch{}
+        }
+      })
+      S.market=latest
+    }
+    recalc()
+  }catch(e){S.damaged=true;S.book=null;S.reason=e.message}
   after()
-  if(S.book)await refresh(false,true)
+  if(S.book)void refresh(false,false)
 }
 
 async function pool(items,task,limit=5) {
@@ -117,11 +135,33 @@ export async function requestSeries(key,mode='auto') {
   validateSeries(s,key)
   return s
 }
+const attempted=new Map()
+async function quoteFallback(assets,force,current) {
+  const d=today()
+  if(!weekday(d) || localTime()<'09:30')return
+  const missing=assets.filter(a=>a.kind==='fund' && !a.pending && S.quotes[a.key]?.d!==d &&
+    S.market[a.key]?.points.at(-1)?.d<d && (force || Date.now()-(attempted.get(a.key)||0)>180000))
+  await pool(missing,async a=>{
+    attempted.set(a.key,Date.now())
+    try {
+      const src=await api('minutes?key='+a.key)
+      const last=src.points?.at(-1)
+      const nav=S.market[a.key]?.points.at(-1)
+      if(current() && src.d===d && validNum(last?.p,.000001,1e8) && nav?.d<d) {
+        S.quotes[a.key]={d,t:last.t,p:last.p,prev:nav.p,navDate:nav.d,source:src.source}
+      }
+    }catch{/* A missing estimate never blocks use of the published NAV. */}
+  },3)
+}
 export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
   if(!S.book || S.syncing&&!loadCache)return
   const generation=++S.syncSeq
   const assets=S.book.assets.filter(a=>isCode(a.key))
-  if(!assets.length){S.syncing=false;S.issues={};recalc();after();return}
+  if(!assets.length){
+    S.syncing=false;S.issues={};S.offline=false;S.updated=''
+    document.body.classList.remove('refreshing')
+    recalc();after();return
+  }
   const current=()=>generation===S.syncSeq
   S.syncing=true
   document.body.classList.add('refreshing')
@@ -163,7 +203,9 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
     }
     await Promise.all([onlyQuotes?null:syncPrices(force?'refresh':'auto'),syncQuotes()])
     if(!current())return
-    S.updated=localTime();S.offline=Object.keys(S.issues).length===assets.length
+    await quoteFallback(assets,force,current)
+    if(!current())return
+    S.updated=localTime();S.offline=(S.portable && navigator.onLine===false) || Object.keys(S.issues).length===assets.length
     recalc()
     if(force)toast(S.offline?'当前使用上次缓存':Object.keys(S.issues).length?'部分行情未更新，已保留缓存':'行情已刷新')
   }catch(err){showError(err)}

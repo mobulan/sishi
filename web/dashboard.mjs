@@ -13,7 +13,7 @@ export function navigation(mobile=false) {
 export function header() {
   return `<div class="wrap headbar"><a class="brand" href="#home"><img alt="" src="./icon.svg" width="33" height="33">四时</a>
   ${S.book?`<nav class="nav" aria-label="主导航">${navigation()}</nav>`:''}
-  <div class="tools">${!S.local?tag('手机端'):(S.book?iconBtn('share','手机访问','phone'):'')}
+  <div class="tools">${!S.local?tag('手机端'):(S.book&&!S.portable?iconBtn('share','手机访问','phone'):'')}
   ${S.book?iconBtn('settings','组合设置与数据管理','settings'):''}</div></div>`
 }
 export function syncLabel() {
@@ -96,7 +96,7 @@ export function assetRow(a) {
     <div class="spark-cell">${spark(trendData(a))}</div>
     <div class="quantity"><b>${a.pending?'—':qty(a.qty)}</b><small>${unit(a)}</small></div>
     <div class="valuation"><b>${money(a.value)}</b><small>${pct(S.view.total?a.value/S.view.total:null)}</small></div>
-    <div class="daily"><b class="${trend(day)}">${money(day,true)}</b><small class="${trend(a.change)}">${a.kind==='money'?'万份计息':pct(a.change,true)}</small></div>
+    <div class="daily"><b class="${trend(day)}">${money(day,true)}</b><small class="${a.kind!=='money'&&a.markDate===today()?trend(a.change):''}">${a.kind==='money'?'万份计息':a.markDate===today()?pct(a.change,true):'暂无更新'}</small></div>
     <div class="profit"><b class="${trend(a.profit)}">${money(a.profit,true)}</b><small class="${trend(a.profit)}">${pct(a.basis>0?a.profit/a.basis:null,true)}</small></div>
     <div class="open-row">${icon('right',16)}</div></div>`
 }
@@ -140,8 +140,8 @@ export function welcome() {
     <div class="welcome-mark"><img width="52" height="52" src="./icon.svg" alt=""></div>
     <h1>开始记录你的组合</h1>
     <p>设定目标，添加持仓。每次打开时，四时会自动补齐净值与组合走势。</p>
-    <div class="actions">${btn('new','创建组合','primary','plus') }${S.local?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
+    <div class="actions">${btn('new','创建组合','primary','plus') }${S.local&&!S.portable?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
     ${btn('restore','已有四时备份？导入账本','link')}
-    <div class="welcome-foot">${icon('shield',16)} 账本保存在本机，无需注册</div>
+    <div class="welcome-foot">${icon('shield',16)} ${S.portable?'仅存当前浏览器，清理数据前请导出备份':'账本保存在本机，无需注册'}</div>
   </section>`
 }

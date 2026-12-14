@@ -74,6 +74,10 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 			fail(w, 500, "无法读取本机账本，请检查 data 文件夹")
 			return
 		}
+		if r.URL.Query().Get("version") == s.Version {
+			respond(w, 200, map[string]string{"version": s.Version})
+			return
+		}
 		respond(w, 200, map[string]any{"version": s.Version, "book": s.Book, "local": local, "damaged": e != nil, "app": release})
 	})
 	mux.HandleFunc("POST /api/book", func(w http.ResponseWriter, r *http.Request) {

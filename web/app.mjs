@@ -15,7 +15,7 @@ S.render=()=>{
   $('#header').innerHTML=header()
   $('#dock').innerHTML=S.book?navigation(true):''
   const page=S.book?({home:dashboard,ledger,plans,research}[S.page]||dashboard)():welcome()
-  $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
+  $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.portable?'随身版 · 浏览器本地存储':S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
 }
 setActions({
   close:()=>closeModal(),
@@ -25,7 +25,11 @@ setActions({
   range:id=>{S.range=id;after()},
   metric:id=>{S.metric=id;after()},
   group:id=>{S.group=S.group===id?'':id;after();$('#holdings').scrollIntoView({block:'nearest',behavior:'smooth'})},
-  hide:()=>{S.hidden=!S.hidden;localStorage.setItem('sishi:hidden',S.hidden);after()}
+  hide:()=>{
+    S.hidden=!S.hidden
+    try{localStorage.setItem('sishi:hidden',S.hidden)}catch{/* Keep the in-memory setting. */}
+    after()
+  }
 })
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-act]')
@@ -64,5 +68,6 @@ async function start() {
   setInterval(check,30000)
   document.addEventListener('visibilitychange',check)
   window.addEventListener('online',()=>refresh(true))
+  if(S.portable)window.addEventListener('offline',()=>{S.offline=true;after()})
 }
 start()
