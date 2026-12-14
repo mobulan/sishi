@@ -6,8 +6,9 @@
 *.db
 *.log
 *.tmp
-四时*.json
-*.portfolio.json
+*.json
+!/package.json
+!/package-lock.json
 data/
 private/
 .local/

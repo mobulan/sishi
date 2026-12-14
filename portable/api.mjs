@@ -1,6 +1,7 @@
 import {uid,requireThat as check} from '../web/core/base.mjs'
 import {validate,validateSeries} from '../web/core/validation.mjs'
 import {prices,search,minutes,quoteList} from './market.mjs'
+import {restoreSeries} from '../web/core/quotes.mjs'
 
 let database
 function open() {
@@ -85,7 +86,7 @@ export async function localAPI(path,body,signal) {
     if(body) {
       const s=validateSeries(body,body.key)
       const old=await get('quotes/'+body.key)
-      if(!old||s.points.at(-1).d>old.points.at(-1).d)await put('quotes/'+s.key,{...s,at:''})
+      await put('quotes/'+s.key,validateSeries(restoreSeries(old,s),s.key))
       return true
     }
     return series(q.get('key'),q.get('mode'))

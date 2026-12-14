@@ -27,3 +27,12 @@ test('缓存必须匹配标的市场和类型，拒绝未来日期和重复日�
   for(const bad of [{...s,kind:'stock'},{...s,points:[nav,nav]},{...s,points:[{...nav,d:'2099-01-01'}]}])
     assert.throws(()=>validateSeries(bad,a.key))
 })
+
+import {restoreSeries} from '../web/core/quotes.mjs'
+test('导入旧备份可填补早期行情，并保留本机较新和同日修正的价格',()=>{
+  const local={...a,points:[nav,{d:'2024-01-04',p:1.01}]}
+  const older={...a,points:[{d:'2024-01-02',p:.98},{...nav,p:.97}]}
+  assert.deepEqual(restoreSeries(local,older).points.map(p=>p.p),[.98,1,1.01])
+  assert.equal(local.points.length,2)
+  assert.throws(()=>restoreSeries(local,{...older,kind:'money'}),/不一致/)
+})

@@ -15,3 +15,14 @@ export function mergeQuote(old,quote) {
 export function compatible(a,s) {
   return a.pending || a.kind===s.kind
 }
+
+// Match the desktop restore rule. A newer cache wins on the same day, but a
+// restored archive may contain older dates no longer provided by a website.
+export function restoreSeries(current,incoming) {
+  if(!current)return {...incoming,at:'',warning:''}
+  if(current.kind!==incoming.kind || current.key!==incoming.key)
+    throw new Error('备份与本地行情类型不一致，请核对市场和基金类型')
+  const points=new Map(incoming.points.map(p=>[p.d,p]))
+  for(const p of current.points)points.set(p.d,p)
+  return {...current,points:[...points.values()].sort((a,b)=>a.d.localeCompare(b.d))}
+}
