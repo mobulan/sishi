@@ -204,6 +204,12 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
       if(!current())return
       recalc();after()
     }
+    if(S.portable && navigator.onLine===false) {
+      S.offline=true
+      recalc()
+      if(force)toast('当前离线，使用已缓存的行情')
+      return
+    }
     const [,batch]=await Promise.all([onlyQuotes?null:syncPrices(force?'refresh':'auto'),syncQuotes()])
     if(!current())return
     await quoteFallback(assets,force,current,batch)
