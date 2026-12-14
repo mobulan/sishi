@@ -1,0 +1,74 @@
+package market
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"sishi/internal/disk"
+	"testing"
+)
+
+func TestFund(t *testing.T) {
+	s, e := parseFund([]byte(`var ishb=false;var fS_name = "样本";var fS_code = "000001";var fund_minsg="10"; var Data_netWorthTrend = [{"x":1730736000000,"y":1},{"x":1730995200000,"y":0.95,"equityReturn":0.2,"unitMoney":"分红"}];`), "f000001")
+	if e != nil || s.Points[0].Date != "2024-11-05" || s.Min != 10 || *s.Points[1].Return != 0.002 {
+		t.Fatal(s, e)
+	}
+	m, e := parseFund([]byte(`var fS_name="货币";var fS_code="000002";var ishb=true;var Data_millionCopiesIncome=[[1730736000000,0.36],[1730995200000,0]];`), "f000002")
+	if e != nil || m.Kind != "money" || m.Points[0].Price != 1 || m.Points[0].Income != 0.36 || len(m.Points) != 2 {
+		t.Fatal(m, e)
+	}
+	for _, bad := range []string{`<html>not found</html>`, `var fS_code="000002";var fS_name="测试";var Data_netWorthTrend=alert(1);`} {
+		if _, e := parseFund([]byte(bad), "f000002"); e == nil {
+			t.Fatal("accepted invalid content")
+		}
+	}
+}
+func TestQuotes(t *testing.T) {
+	b := []byte(`{"success":true,"data":[{"FCODE":"000001","GSZ":"1.234","NAV":1.2,"PDATE":"2024-01-18","GZTIME":"2024-01-19 12:20"},{"FCODE":"000002","GSZ":null,"NAV":0.39,"GZTIME":null}]}`)
+	m := parseFundQuotes(b, []string{"000001", "000002"})
+	if len(m) != 1 || m["f000001"].Time != "12:20" || m["f000001"].Price != 1.234 {
+		t.Fatal(m)
+	}
+	if ValidKey("../a.json") || ValidKey("f0022111") || ValidKey("sz111111/") {
+		t.Fatal("unsafe key")
+	}
+}
+func TestFallback(t *testing.T) {
+	c := New(t.TempDir())
+	old := Series{Item: Item{Key: "f000001", Name: "样本", Kind: "fund"}, Points: []Point{{Date: "2024-01-01", Price: 2}}}
+	b, _ := json.Marshal(old)
+	if err := disk.Replace(c.path(old.Key), b); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s, e := c.SeriesFor(ctx, "f000001", "refresh")
+	if e != nil || s.Warning == "" || s.Points[0].Price != 2 {
+		t.Fatal(s, e)
+	}
+}
+func TestLive(t *testing.T) {
+	if os.Getenv("SISHI_LIVE") != "1" {
+		t.Skip("set SISHI_LIVE=1 for public network tests")
+	}
+	c := New(t.TempDir())
+	ctx := context.Background()
+	keys := []string{"f161725", "f000198", "sh510300", "sz000001"}
+	for _, key := range keys {
+		s, e := c.SeriesFor(ctx, key, "auto")
+		if e != nil || len(s.Points) < 50 {
+			t.Errorf("%s history %v", key, e)
+			continue
+		}
+		t.Log(key, s.Name, s.Kind, len(s.Points), s.Points[len(s.Points)-1].Date, s.Warning)
+		hits, e := c.Search(ctx, key[len(key)-6:])
+		if e != nil || len(hits) == 0 {
+			t.Error(key, "search", e)
+		}
+	}
+	t.Log("quotes", c.Quotes(ctx, keys))
+	for _, k := range []string{"sh510300", "f161725"} {
+		mins, e := c.Minutes(ctx, k)
+		t.Log("minute", k, len(mins.Points), mins.Date, e)
+	}
+}
