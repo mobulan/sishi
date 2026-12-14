@@ -24,7 +24,7 @@ function transact(state,e) {
     check(!a.pending,'请先核对期初份额')
     check(!exchange(a) || Number.isInteger(e.qty),'场内份额应为整数')
     check(a.kind!=='money' || e.price===1,'货币基金面值应为 1')
-    if(a.markDate<e.d || !a.price){a.price=e.price;a.markDate=e.d;a.source='转入单价'}
+    if(a.markDate<e.d || !a.price || (a.source==='期初'&&!a.qty)){a.price=e.price;a.markDate=e.d;a.source='转入单价'}
     a.qty=units(a.qty+e.qty)
     a.basis=round(a.basis+e.amount,8)
     state.capital=round(state.capital+e.amount,8)
@@ -46,13 +46,13 @@ function transact(state,e) {
       check(Math.abs(round(e.qty*e.price)+fee-e.amount)<=tolerance,'金额、份额、价格与费用不匹配，请按成交回单核对')
     } else check(cash>0,'卖出后到账金额必须大于零')
     check(validNum(cash),'交易金额超出范围')
-    a.qty=units(a.qty+(buying?1:-1)*e.qty)
-    a.basis=round(a.basis-cash,8)
-    if(a.markDate<e.d || !a.price) {
+    if(a.markDate<e.d || !a.price || (a.source==='期初'&&!a.qty)) {
       a.price=e.price
       a.markDate=e.d
       a.source='成交价'
     }
+    a.qty=units(a.qty+(buying?1:-1)*e.qty)
+    a.basis=round(a.basis-cash,8)
   } else if(e.type==='dividend') {
     a.basis=round(a.basis-cash,8)
   } else if(['adjust','reinvest'].includes(e.type)) {
@@ -70,7 +70,7 @@ function transact(state,e) {
 function position(a,base) {
   return {...a, markDate:a.price?base:'', source:a.pending?'待核对':'期初',
     flow:0, value:0, pnl:0, income:0, lastIncome:'', prevValue:0, prevPrice:null,
-    reported:a.price||null, published:a.price?base:'', notifications:[]}
+    reported:null, published:'', notifications:[]}
 }
 function processMark(a,p,d,base) {
   if (a.pending) return
@@ -127,7 +127,7 @@ function tick(state,book,d) {
   const v=book.groups.map(()=>0), b=book.groups.map(()=>0)
   for(const a of state.assets) {
     const i=state.indexes.get(a.group)
-    const original=a.pending || (d===book.base && a.inferred)
+    const original=a.pending || (d===book.base && book.archive.length && a.opening!=null)
     a.value=round(original ? a.opening : a.qty*a.price)
     a.pnl=round(a.value-a.prevValue-a.flow)
     a.profit=round(a.value-a.basis)
@@ -159,7 +159,14 @@ function agenda(book, state, market, end) {
       day(p.d).marks.set(a.id,p)
     }
     if(early) {
-      if(a.markDate===book.base) a.prevPrice=early.p
+      if(a.markDate===book.base) {
+        // A typed opening price (often yesterday's NAV) is not evidence that
+        // today's NAV has been published. Track the source date independently.
+        a.reported=early.p
+        a.published=early.d
+        a.prevPrice=before?.p??null
+        if(a.kind==='money'){a.lastIncome=early.d;a.rate=early.i??0}
+      }
       else {
         if(before) processMark(a,before,before.d,book.base)
         processMark(a,early,early.d,book.base)
@@ -199,12 +206,13 @@ export function replay(book,market={},quotes={},end=today()) {
         if(a.qty>0) { effective=true; if(a.kind!=='money')observed=true }
         processMark(a,mark,d,book.base)
       }
-      if(d===end && !(d===book.base && a.inferred)) {
+      if(d===end && !(d===book.base && book.archive.length)) {
         applyQuote(a,quotes[a.key],end)
-        if(a.quote && a.qty>0){observed=true;effective=true;estimated=true}
+        if(a.quote && a.qty>0){observed=true;effective=true}
       }
     }
     for(const e of slot.events) transact(state,e)
+    if(d===end)estimated=state.assets.some(a=>a.qty>0 && a.quote)
     if(!effective && !slot.events.length && d!==end && d!==book.base) continue
     const row=tick(state,book,d)
     if(d===book.base && !book.archive.length)for(const a of state.assets)a.pnl=0

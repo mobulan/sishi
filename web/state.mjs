@@ -1,6 +1,7 @@
 import {api,portable} from './api.mjs'
 import {replay} from './core/ledger.mjs'
-import {today, isCode, weekday, validNum} from './core/base.mjs'
+import {today, isCode, validNum} from './core/base.mjs'
+import {needsFallback,mergeQuote,compatible} from './core/quotes.mjs'
 import {validateSeries} from './core/validation.mjs'
 import {localTime, $, esc, btn, iconBtn} from './ui.mjs'
 import {mountCharts} from './charts.mjs'
@@ -112,9 +113,11 @@ export async function load(initial=false) {
     if(S.book) {
       const latest={}
       await pool(S.book.assets.filter(a=>isCode(a.key)),async a=>{
-        try{latest[a.key]=await requestSeries(a.key,'cache')}catch{
-          if(S.book.events.some(e=>e.asset===a.id))try{latest[a.key]=await requestSeries(a.key)}catch{}
+        let s
+        try{s=await requestSeries(a.key,'cache')}catch{
+          if(S.book.events.some(e=>e.asset===a.id))try{s=await requestSeries(a.key)}catch{}
         }
+        if(s&&compatible(a,s))latest[a.key]=s
       })
       S.market=latest
     }
@@ -136,11 +139,10 @@ export async function requestSeries(key,mode='auto') {
   return s
 }
 const attempted=new Map()
-async function quoteFallback(assets,force,current) {
+async function quoteFallback(assets,force,current,batch) {
   const d=today()
-  if(!weekday(d) || localTime()<'09:30')return
-  const missing=assets.filter(a=>a.kind==='fund' && !a.pending && S.quotes[a.key]?.d!==d &&
-    S.market[a.key]?.points.at(-1)?.d<d && (force || Date.now()-(attempted.get(a.key)||0)>180000))
+  const clock={d,t:localTime(),ms:Date.now(),force}
+  const missing=assets.filter(a=>needsFallback(a,S.market[a.key]?.points.at(-1),batch[a.key],clock,attempted.get(a.key)))
   await pool(missing,async a=>{
     attempted.set(a.key,Date.now())
     try {
@@ -148,7 +150,7 @@ async function quoteFallback(assets,force,current) {
       const last=src.points?.at(-1)
       const nav=S.market[a.key]?.points.at(-1)
       if(current() && src.d===d && validNum(last?.p,.000001,1e8) && nav?.d<d) {
-        S.quotes[a.key]={d,t:last.t,p:last.p,prev:nav.p,navDate:nav.d,source:src.source}
+        S.quotes[a.key]=mergeQuote(S.quotes[a.key],{d,t:last.t,p:last.p,prev:nav.p,navDate:nav.d,source:src.source})
       }
     }catch{/* A missing estimate never blocks use of the published NAV. */}
   },3)
@@ -171,7 +173,7 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
       try {
         const s=await requestSeries(a.key,mode)
         if(!current())return
-        if((s.kind==='money')!==(a.kind==='money') && !a.pending)throw new Error('行情类型不一致，请核对')
+        if(!compatible(a,s))throw new Error('行情类型不一致，请核对')
         S.market[a.key]=s
         if(s.warning)errors[a.key]=s.warning
       } catch(e){errors[a.key]=e.message}
@@ -191,9 +193,10 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
       }catch{failed=true}
     }
     if(current()){
-      S.quotes={...S.quotes,...quotes}
+      for(const [k,q] of Object.entries(quotes))S.quotes[k]=mergeQuote(S.quotes[k],q)
       S.quoteFailed=failed
     }
+    return quotes
   }
   try {
     if(loadCache) {
@@ -201,9 +204,9 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
       if(!current())return
       recalc();after()
     }
-    await Promise.all([onlyQuotes?null:syncPrices(force?'refresh':'auto'),syncQuotes()])
+    const [,batch]=await Promise.all([onlyQuotes?null:syncPrices(force?'refresh':'auto'),syncQuotes()])
     if(!current())return
-    await quoteFallback(assets,force,current)
+    await quoteFallback(assets,force,current,batch)
     if(!current())return
     S.updated=localTime();S.offline=(S.portable && navigator.onLine===false) || Object.keys(S.issues).length===assets.length
     recalc()

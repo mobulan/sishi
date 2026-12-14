@@ -99,3 +99,32 @@ test('转入已有持仓时原有浮盈不计入转入日收益',()=>{
   assert.equal(x.capital,83);assert.equal(x.profit,37);assert.equal(x.cash,0)
   assert.equal(x.current.nav,1.2)
 })
+test('当日建账的参考单价不会被当成已经公布的当日净值',()=>{
+  const b=fixture(); b.base=d1
+  Object.assign(b.assets[0],{price:0.99,qty:100,basis:99})
+  const market={f000001:{kind:'fund',points:data.f000001.points.slice(0,1)}}
+  const q={f000001:{d:d1,p:1.1,t:'10:15',prev:.99}}
+  const view=replay(b,market,q,d1)
+  assert.equal(view.current.estimated,true)
+  assert.equal(view.total,110);assert.equal(view.assets[0].published,d0)
+  assert.equal(replay(b,data,q,d1).total,100)
+  assert.equal(replay(b,data,q,d1).current.estimated,false)
+})
+test('第一笔买入当天使用估算要标明，成交价仅在缺行情时计价',()=>{
+  const b=fixture()
+  b.events=[buy]
+  const q={f000001:{d:d1,p:1.1,t:'10:15',prev:.99}}
+  const view=replay(b,{},q,d1)
+  assert.equal(view.current.estimated,true)
+  assert.equal(view.total,110)
+  b.base=d1; b.assets[0].price=.99
+  assert.equal(replay(b,{},{},d1).total,100)
+})
+test('期初份额经校准后仍保留原表末行快照，后续按实际份额计价',()=>{
+  const b=fixture()
+  Object.assign(b.assets[0],{opening:99,price:.99,qty:99.5,basis:100,inferred:false})
+  b.archive=[{d:d0,total:99,capital:100,v:[99,0,0,0],b:[100,0,0,0]}]
+  const v=replay(b,data,{},d1)
+  assert.equal(v.rows[0].total,99);assert.equal(v.total,99.5)
+  assert.equal(v.current.pnl,.5);assert.equal(v.capital,100)
+})

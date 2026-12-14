@@ -37,7 +37,7 @@ export function validate(book, end = today()) {
     check(validNum(a.weight,0,1e6) && validNum(a.step,0.000001,1e6) && validNum(a.min,0,1e9), a.name+' 的交易单位或权重无效')
     check(!exchange(a) || Number.isInteger(a.step) && Number.isInteger(a.qty), '场内数量与每手单位应为整数')
     check(validNum(a.qty,0) && validNum(a.price,0,1e8) && validNum(a.basis) && (!a.qty || a.price>0), a.name+' 的期初份额、价格或本金无效')
-    check(!a.pending || validNum(a.opening,0), '待核对市值无效')
+    check((a.opening==null || validNum(a.opening,0)) && (!a.pending || validNum(a.opening,0)), '待核对市值无效')
     check(!a.inferred || validNum(a.opening,0),'原始持仓市值缺失')
     check(a.kind!=='money' || !a.qty || a.price===1, '货币基金按面值 1 元计价')
   }
@@ -107,13 +107,16 @@ export function verifyUnits(a, qty, available, selling) {
 }
 
 export function validateSeries(series, key) {
-  check(series?.key===key && isCode(key) && Object.hasOwn(types,series.kind) && Array.isArray(series.points) &&
+  check(series?.key===key && isCode(key) &&
+    (key.startsWith('f')?['fund','money']:['stock','etf']).includes(series.kind) && Array.isArray(series.points) &&
     series.points.length>0 && series.points.length<=30000, '行情数据格式不符')
   let prev=''
+  const max=today()
   for(const p of series.points) {
-    check(isDate(p.d) && p.d>prev && validNum(p.p,0.000001,1e8) &&
+    check(isDate(p.d) && p.d>prev && p.d<=max && validNum(p.p,0.000001,1e8) &&
+      (p.e==null || typeof p.e==='string' && p.e.length<=500) &&
       (series.kind!=='money' || p.p===1 && validNum(p.i??0,-1000,1000)) &&
-      (p.r===undefined || validNum(p.r,-1,10)) && (!p.a || validNum(p.a,0.000001,1e8)),'行情记录异常')
+      (p.r===undefined || validNum(p.r,-1,10)) && (p.a==null || validNum(p.a,0.000001,1e8)),'行情记录异常')
     prev=p.d
   }
   return series
