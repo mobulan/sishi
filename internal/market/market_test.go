@@ -60,7 +60,16 @@ func TestLive(t *testing.T) {
 			t.Errorf("%s history %v", key, e)
 			continue
 		}
-		t.Log(key, s.Name, s.Kind, len(s.Points), s.Points[len(s.Points)-1].Date, s.Warning)
+		adjusted := 0
+		for _, p := range s.Points {
+			if p.Adjusted > 0 {
+				adjusted++
+			}
+		}
+		t.Log(key, s.Name, s.Kind, len(s.Points), s.Points[len(s.Points)-1].Date, s.Warning, "adjusted", adjusted)
+		if key[0] != 'f' && adjusted*100 < len(s.Points)*98 {
+			t.Error(key, "unexpected truncation of adjusted series")
+		}
 		hits, e := c.Search(ctx, key[len(key)-6:])
 		if e != nil || len(hits) == 0 {
 			t.Error(key, "search", e)

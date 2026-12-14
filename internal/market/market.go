@@ -152,7 +152,7 @@ func (c *Client) SeriesFor(ctx context.Context, key, mode string) (Series, error
 	if strings.HasPrefix(key, "f") {
 		s, err = c.fund(ctx, key)
 	} else {
-		s, err = c.exchange(ctx, key)
+		s, err = c.exchange(ctx, key, old)
 	}
 	if err == nil && len(s.Points) > 0 && len(old.Points) > 0 {
 		if s.Kind != old.Kind || s.Points[len(s.Points)-1].Date < old.Points[len(old.Points)-1].Date {

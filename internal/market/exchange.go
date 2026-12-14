@@ -106,8 +106,8 @@ type KLine struct {
 	Qt     map[string][]json.RawMessage
 }
 
-func (c *Client) kline(ctx context.Context, key, adj string) KLine {
-	address := "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + key + ",day,,,2000," + adj
+func (c *Client) kline(ctx context.Context, key, args string) KLine {
+	address := "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + key + ",day," + args
 	b, e := c.get(ctx, address, qq)
 	var res struct{ Data map[string]KLine }
 	if e != nil || json.Unmarshal(b, &res) != nil {
@@ -122,14 +122,14 @@ func rowPrice(row []json.RawMessage) (string, float64) {
 	return strings.Trim(string(row[0]), "\""), number(string(row[2]))
 }
 
-func (c *Client) exchange(ctx context.Context, key string) (Series, error) {
+func (c *Client) exchange(ctx context.Context, key string, old Series) (Series, error) {
 	s := Series{Item: Item{Key: key, Kind: securityType(key)}, Source: "腾讯行情"}
 	if s.Kind == "" {
 		return s, errEmpty
 	}
 	ch := make(chan KLine, 1)
-	go func() { ch <- c.kline(ctx, key, "qfq") }()
-	raw := c.kline(ctx, key, "")
+	go func() { ch <- c.kline(ctx, key, ",,640,qfq") }()
+	raw := c.kline(ctx, key, ",,2000,")
 	qfq := <-ch
 	if info := raw.Qt[key]; len(info) > 2 && strings.Trim(string(info[2]), "\"") == key[2:] {
 		_ = json.Unmarshal(info[1], &s.Name)
@@ -142,6 +142,43 @@ func (c *Client) exchange(ctx context.Context, key string) (Series, error) {
 		d, p := rowPrice(row)
 		if validPrice(p) {
 			adj[d] = p
+		}
+	}
+	// The adjusted endpoint caps its response at about 640 records even if
+	// more were requested. Backfill older pages without mixing valuation bases.
+	// Reuse the older adjusted history only when the overlapping basis agrees.
+	if len(qfq.Qfqday) > 0 {
+		oldest, _ := rowPrice(qfq.Qfqday[0])
+		stable := false
+		for _, p := range old.Points {
+			if p.Date == oldest && p.Adjusted > 0 && adj[oldest] == p.Adjusted {
+				stable = true
+			}
+		}
+		if stable {
+			for _, p := range old.Points {
+				if p.Date < oldest && p.Adjusted > 0 {
+					adj[p.Date] = p.Adjusted
+				}
+			}
+		}
+		var missing []string
+		for _, r := range raw.Day {
+			d, _ := rowPrice(r)
+			if validDay(d) && d < oldest && adj[d] == 0 {
+				missing = append(missing, d)
+			}
+		}
+		for len(missing) > 0 {
+			n := min(600, len(missing))
+			page := c.kline(ctx, key, missing[0]+","+missing[n-1]+",640,qfq")
+			for _, r := range page.Qfqday {
+				d, p := rowPrice(r)
+				if validPrice(p) {
+					adj[d] = p
+				}
+			}
+			missing = missing[n:]
 		}
 	}
 	now := time.Now().In(Shanghai)
