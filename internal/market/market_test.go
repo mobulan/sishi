@@ -81,3 +81,22 @@ func TestLive(t *testing.T) {
 		t.Log("minute", k, len(mins.Points), mins.Date, e)
 	}
 }
+
+func TestPublishedSupplement(t *testing.T) {
+	s := Series{Item: Item{Kind: "fund"}, Points: []Point{{Date: "2024-01-02", Price: 1.2}}}
+	n := []byte(`{"ErrCode":0,"Data":{"LSJZList":[{"FSRQ":"2024-01-03","DWJZ":"1.1500","JZZZL":"0.21","FHSP":"分红"},{"FSRQ":"2024-01-02","DWJZ":"1.2000"}]}}`)
+	if !extendFund(&s, n) || len(s.Points) != 2 || s.Points[1].Price != 1.15 || s.Points[1].Return == nil || *s.Points[1].Return != 0.0021 {
+		t.Fatal(s)
+	}
+	if extendFund(&s, n) {
+		t.Fatal("a repeated fetch must be idempotent")
+	}
+	s = Series{Item: Item{Kind: "money"}, Points: []Point{{Date: "2024-01-02", Price: 1, Income: 0.2}}}
+	if extendFund(&s, n) || len(s.Points) != 1 {
+		t.Fatal("must reject an unmatched overlap")
+	}
+	n = []byte(`{"ErrCode":0,"Data":{"LSJZList":[{"FSRQ":"2024-01-03","DWJZ":"0.0000"},{"FSRQ":"2024-01-02","DWJZ":"0.2000"}]}}`)
+	if !extendFund(&s, n) || s.Points[1].Price != 1 || s.Points[1].Income != 0 {
+		t.Fatal(s)
+	}
+}

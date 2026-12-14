@@ -118,12 +118,90 @@ func parseFund(b []byte, key string) (Series, error) {
 	s.Points = merge(nil, s.Points)
 	return s, nil
 }
-func (c *Client) fund(ctx context.Context, key string) (Series, error) {
+func (c *Client) fund(ctx context.Context, key string, old Series) (Series, error) {
 	b, err := c.get(ctx, east+"pingzhongdata/"+key[1:]+".js", east+key[1:]+".html")
-	if err != nil {
-		return Series{}, err
+	var s Series
+	if err == nil {
+		s, err = parseFund(b, key)
 	}
-	return parseFund(b, key)
+	if err != nil {
+		s = old
+	}
+	// The full chart is sometimes one publication behind the historical NAV
+	// table. A verified overlap is mandatory because that table omits the code.
+	if len(s.Points) > 0 && s.Points[len(s.Points)-1].Date < time.Now().In(Shanghai).Format(time.DateOnly) {
+		recent, e := c.get(ctx, "https://api.fund.eastmoney.com/f10/lsjz?fundCode="+key[1:]+"&pageIndex=1&pageSize=20", "https://fundf10.eastmoney.com/")
+		if e == nil && extendFund(&s, recent) {
+			return s, nil
+		}
+	}
+	return s, err
+}
+
+func extendFund(s *Series, payload []byte) bool {
+	var resp struct {
+		ErrCode int
+		Data    struct {
+			LSJZList []struct {
+				FSRQ, DWJZ, JZZZL, FHFCZ, FHSP string
+			}
+		}
+	}
+	if len(s.Points) == 0 || json.Unmarshal(payload, &resp) != nil || resp.ErrCode != 0 {
+		return false
+	}
+	last := s.Points[len(s.Points)-1]
+	var more []Point
+	matched := false
+	for _, r := range resp.Data.LSJZList {
+		if r.FSRQ < last.Date {
+			continue
+		}
+		if !validDay(r.FSRQ) {
+			return false
+		}
+		n, err := strconv.ParseFloat(r.DWJZ, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return false
+		}
+		p := Point{Date: r.FSRQ, Price: n}
+		if s.Kind == "money" {
+			if math.Abs(n) > 1000 {
+				return false
+			}
+			p.Income = n
+			p.Price = 1
+		} else {
+			if !validPrice(n) {
+				return false
+			}
+			p.Event = strings.TrimSpace(r.FHSP)
+			if p.Event == "" && number(r.FHFCZ) > 0 {
+				p.Event = "分红 " + r.FHFCZ
+			}
+			if p.Event != "" {
+				if v, e := strconv.ParseFloat(r.JZZZL, 64); e == nil && v > -100 && v < 1000 {
+					v /= 100
+					p.Return = &v
+				}
+			}
+		}
+		if p.Date == last.Date {
+			if math.Abs(p.Price-last.Price) > 0.0000001 || math.Abs(p.Income-last.Income) > 0.0000001 {
+				return false
+			}
+			matched = true
+			continue
+		}
+		more = append(more, p)
+	}
+	if !matched || len(more) == 0 {
+		return false
+	}
+	s.Points = merge(s.Points, more)
+	s.Source = "天天基金 · 净值明细补齐"
+	s.Warning = ""
+	return true
 }
 
 func parseFundQuotes(b []byte, codes []string) map[string]Quote {

@@ -22,6 +22,7 @@ function declarations(kind,value,signal) {
   const code=encodeURIComponent(value)
   const address={
     history:'https://fund.eastmoney.com/pingzhongdata/'+code+'.js',
+    recent:'https://api.fund.eastmoney.com/f10/lsjz?fundCode='+code+'&pageIndex=1&pageSize=20&callback=receiveSishi',
     funds:'https://fundsuggest.eastmoney.com/FundSearch/api/FundSearchAPI.ashx?m=1&key='+code+'&callback=receiveSishi',
     stocks:'https://smartbox.gtimg.cn/s3/?v=2&q='+code+'&t=all',
     minutes:'https://stock.finance.sina.com.cn/fundInfo/api/openapi.php/FdFundService.getEstimateNetworthPic?symbol='+code+'&callback=receiveSishi'
@@ -86,6 +87,43 @@ async function fundData(key) {
     })
   return {name:doc.fS_name,key,min:+doc.fund_minsg||0,kind:money?'money':'fund',source:'天天基金',points:points.filter(p=>good(p.d))}
 }
+// Require a matching overlap with the code-verified full history. On a cash
+// fund DWJZ is income per 10,000, even when the value happens to be zero.
+export function supplement(s,doc) {
+  const last=s.points.at(-1), more=[]
+  let match=false
+  if(!last || doc?.ErrCode!==0 || !Array.isArray(doc.Data?.LSJZList))return s
+  for(const r of doc.Data.LSJZList) {
+    if(r.FSRQ<last.d)continue
+    if(!good(r.FSRQ) || !/^-?\d+(\.\d+)?$/.test(r.DWJZ))return s
+    const p={d:r.FSRQ,p:Number(r.DWJZ)}
+    if(s.kind==='money'){
+      if(!validNum(p.p,-1000,1000))return s
+      p.i=p.p;p.p=1
+    }else{
+      if(!pos(p.p))return s
+      const event=r.FHSP?.trim() || (+r.FHFCZ>0?'分红 '+r.FHFCZ:'')
+      if(event) {
+        p.e=event
+        if(r.JZZZL && validNum(+r.JZZZL,-99.9999,999.9999))p.r=+r.JZZZL/100
+      }
+    }
+    if(p.d===last.d){
+      if(Math.abs(p.p-last.p)>1e-7 || Math.abs((p.i||0)-(last.i||0))>1e-7)return s
+      match=true
+    }else more.push(p)
+  }
+  return match && more.length?{...s,warning:'',source:'天天基金 · 净值明细补齐',points:combine(s.points,more)}:s
+}
+async function completeHistory(key,old) {
+  let s
+  try{s=await fundData(key)}catch(e){if(!old)throw e;s=old}
+  if(s.points.at(-1)?.d<today()){
+    try{s=supplement(s,await declarations('recent',key.slice(1)))}catch{/* keep full history */}
+  }
+  if(s===old)throw new Error('未能更新净值')
+  return s
+}
 async function kline(key,args) {
   const res=await limited(tx+'fqkline/get?param='+key+',day,'+args)
   const value=res.data?.[key]
@@ -119,7 +157,7 @@ async function security(key,old) {
 }
 export async function prices(key,old) {
   check(isCode(key),'标的代码无效')
-  const s=key.startsWith('f')?await fundData(key):await security(key,old)
+  const s=key.startsWith('f')?await completeHistory(key,old):await security(key,old)
   check(s.points.length>0,'暂无历史行情')
   if(old)check(old.kind===s.kind && old.points.at(-1).d<=s.points.at(-1).d,'行情日期倒退或类型不符')
   s.points=combine(old?.points??[],s.points)

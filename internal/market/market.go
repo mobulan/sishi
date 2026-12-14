@@ -150,7 +150,7 @@ func (c *Client) SeriesFor(ctx context.Context, key, mode string) (Series, error
 	var s Series
 	var err error
 	if strings.HasPrefix(key, "f") {
-		s, err = c.fund(ctx, key)
+		s, err = c.fund(ctx, key, old)
 	} else {
 		s, err = c.exchange(ctx, key, old)
 	}
