@@ -1,0 +1,92 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {blankBook, assetFor, schedule, dayOf, isDate} from '../web/core/base.mjs'
+import {replay} from '../web/core/ledger.mjs'
+
+const d0='2024-01-01',d1='2024-01-02',d2='2024-01-03',d3='2024-01-04'
+function fixture(kind='fund') {
+  const b=blankBook(d0)
+  b.assets.push(assetFor({key:kind==='etf'?'sh510300':'f000001',name:'样本',kind},kind==='money'?'cash':'equity','a'))
+  return b
+}
+const buy={id:'b',type:'buy',d:d1,asset:'a',price:1,amount:101,fee:1,qty:100,outside:true}
+const sell={id:'s',type:'sell',d:d2,asset:'a',price:1.2,fee:1,qty:50}
+const data={f000001:{kind:'fund',points:[{d:d0,p:0.99},{d:d1,p:1},{d:d2,p:1.2},{d:d3,p:1.5}]}}
+test('净投入只随外部现金流变化，费用计入盈亏，卖出份额和现金分开',()=>{
+  const b=fixture()
+  b.events=[buy,sell]
+  const x=replay(b,data,{},d2)
+  assert.equal(x.capital,101); assert.equal(x.cash,59); assert.equal(x.profit,18)
+  assert.equal(x.assets[0].qty,50);assert.equal(x.current.pnl,19)
+  assert.deepEqual(x.current.b,[42,0,0,59])
+  b.events[1]={...sell,outside:true}
+  const paid=replay(b,data,{},d2)
+  assert.equal(paid.capital,42);assert.equal(paid.cash,0);assert.equal(paid.profit,18)
+  assert.equal(paid.current.change,x.current.change)
+})
+test('存取本身不产生投资回报',()=>{
+  const b=fixture()
+  b.events=[{id:'a1',type:'deposit',amount:200,d:d1},{id:'a2',type:'withdraw',amount:130,d:d2}]
+  const x=replay(b,data,{},d3)
+  assert.equal(x.current.nav,1);assert.equal(x.total,70);assert.equal(x.profit,0)
+  b.events.push({id:'f',type:'withdraw',amount:71,d:d2})
+  assert.throws(()=>replay(b,data,{},d3),/余额不足/)
+})
+test('只有当日且尚未发布的估值可覆盖展示，不改历史收盘',()=>{
+  const b=fixture()
+  b.events=[buy]
+  const q={f000001:{d:d2,t:'15:00',p:1.21,prev:1,source:'估算'}}
+  const reduced={f000001:{...data.f000001,points:data.f000001.points.slice(0,2)}}
+  assert.equal(replay(b,reduced,q,d2).total,121)
+  assert.equal(replay(b,reduced,q,d3).total,100)
+  assert.equal(replay(b,data,q,d2).total,120)
+  assert.equal(replay(b,data,q,d3).total,150)
+  b.prices=[{asset:'a',p:1.28,d:d2}]
+  assert.equal(replay(b,data,q,d2).total,128)
+  assert.equal(replay(b,data,q,d3).total,150)
+})
+test('场内手数、零股、超卖、持仓校准与回填校验',()=>{
+  const b=fixture('etf')
+  b.events=[{...buy,qty:99,amount:100}]
+  assert.throws(()=>replay(b,{}, {},d3),/交易单位/)
+  b.events=[buy,{id:'m',type:'adjust',asset:'a',qty:150,d:d2},sell]
+  assert.equal(replay(b,{}, {},d3).assets[0].qty,100)
+  b.events[2]={...sell,qty:51}
+  assert.throws(()=>replay(b,{}, {},d3),/交易单位/)
+  b.events=[sell];assert.throws(()=>replay(b,{}, {},d3),/超过/)
+  b.events=[buy,{...sell,qty:100}];assert.equal(replay(b,{}, {},d3).assets[0].qty,0)
+  b.events=[buy,buy];assert.throws(()=>replay(b,{}, {},d3),/重复/)
+})
+test('货基不把万份收益当净值，期初日不重计，当天买入次日计息',()=>{
+  const b=fixture('money')
+  const prices={f000001:{kind:'money',points:[d0,d1,d2,d3].map(d=>({d,p:1,i:0.4}))}}
+  b.assets[0].qty=10000;b.assets[0].price=1;b.assets[0].basis=10000
+  b.events=[{...buy,qty:10000,amount:10000,fee:0}]
+  const x=replay(b,prices,{},d3)
+  assert.equal(x.total,20002);assert.equal(x.capital,20000);assert.equal(x.assets[0].income,2)
+  assert.equal(replay(b,prices,{},d3).total,x.total)
+  assert.throws(()=>replay(b,data,{},d3),/类型/)
+})
+test('现金分红和红利再投不增加净本金，可核销除息提示',()=>{
+  const b=fixture()
+  b.events=[buy]
+  const m={f000001:{kind:'fund',points:[{d:d1,p:1},{d:d2,p:0.99,e:'分红',r:0}]}}
+  assert.equal(replay(b,m,{},d2).assets[0].notifications.length,1)
+  b.events.push({d:d2,type:'dividend',id:'inc',amount:1,asset:'a'})
+  const x=replay(b,m,{},d2)
+  assert.equal(x.profit,-1);assert.equal(x.assets[0].notifications.length,0)
+  b.events[1]={d:d2,type:'reinvest',id:'ri',asset:'a',qty:1.01}
+  assert.equal(replay(b,m,{},d2).profit,-1)
+})
+test('定投月末保留锚点，去重且跳过不改资产',()=>{
+  const b=fixture()
+  const p={id:'p',cycle:'monthly',start:'2024-01-31',active:true,outside:true,asset:'a',amount:100}
+  b.plans=[p]
+  assert.equal(dayOf(p,1),'2024-02-29');assert.equal(dayOf(p,2),'2024-03-31')
+  assert(!isDate('2025-02-29'))
+  b.events=[{id:'one',type:'skip',plan:'p',period:p.start,d:p.start}]
+  assert.deepEqual(schedule(b,p,'2024-03-31').due,['2024-02-29','2024-03-31'])
+  assert.equal(replay(b,{}, {},'2024-04-01').total,0)
+  b.events.push({...b.events[0],id:'two'})
+  assert.throws(()=>replay(b,{}, {},'2024-04-01'),/期次/)
+})

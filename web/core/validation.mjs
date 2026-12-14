@@ -1,0 +1,109 @@
+import {requireThat as check, isDate, validNum, isCode, types, actions, cycles, exchange, sum, round, isMultiple, today} from './base.mjs'
+
+const idOK = id => typeof id==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id) && !(id in Object.prototype)
+const label = (s, max = 80) => typeof s==='string' && s.trim().length>0 && s.length<=max
+const amount = x => validNum(x,0.01) && round(x)===x
+
+function ids(arr, n, name) {
+  check(Array.isArray(arr) && arr.length<=n, name+'列表缺失或过长')
+  const result = new Set()
+  for (const item of arr) {
+    check(item && idOK(item.id) && !result.has(item.id), name+'编号无效或重复')
+    result.add(item.id)
+  }
+  return result
+}
+
+export function validate(book, end = today()) {
+  check(book && book.schema===1, '不支持的账本版本')
+  check(label(book.name,40), '请填写组合名称（最多 40 字）')
+  check(isDate(book.base) && book.base<=end && book.base>='1980-01-01', '期初日期无效或晚于今天')
+  check(validNum(book.threshold,0,1) && validNum(book.rf,-0.5,1), '请检查再平衡阈值和无风险利率')
+  check(validNum(book.cash,0) && round(book.cash)===book.cash, '期初可用余额无效')
+  const groups = ids(book.groups,24,'资产类别')
+  const assets = ids(book.assets,150,'标的')
+  ids(book.events,50000,'流水')
+  ids(book.plans,300,'定投')
+  check(groups.has(book.cashGroup), '请保留余额对应的现金类别')
+  check(book.groups.every(g=>label(g.name,20) && validNum(g.target,0,1)) &&
+    Math.abs(sum(book.groups.map(g=>g.target))-1)<1e-8,'各类目标必须非负且合计 100%')
+  check(new Set(book.groups.map(g=>g.name)).size===groups.size,'类别名称不能重复')
+  const keys=new Set()
+  for(const a of book.assets) {
+    check(groups.has(a.group) && label(a.name) && Object.hasOwn(types,a.kind), '请检查标的名称、类型或所属类别')
+    check(typeof a.key==='string' && !keys.has(a.key) && (a.kind==='manual' ? /^m[\w-]{1,80}$/.test(a.key)
+      : isCode(a.key) && exchange(a)===!a.key.startsWith('f')), a.name+' 的代码与市场不匹配或已添加')
+    keys.add(a.key)
+    check(validNum(a.weight,0,1e6) && validNum(a.step,0.000001,1e6) && validNum(a.min,0,1e9), a.name+' 的交易单位或权重无效')
+    check(!exchange(a) || Number.isInteger(a.step) && Number.isInteger(a.qty), '场内数量与每手单位应为整数')
+    check(validNum(a.qty,0) && validNum(a.price,0,1e8) && validNum(a.basis) && (!a.qty || a.price>0), a.name+' 的期初份额、价格或本金无效')
+    check(!a.pending || validNum(a.opening,0), '待核对市值无效')
+    check(!a.inferred || validNum(a.opening,0),'原始持仓市值缺失')
+    check(a.kind!=='money' || !a.qty || a.price===1, '货币基金按面值 1 元计价')
+  }
+  check(Array.isArray(book.archive) && book.archive.length<=20000,'历史快照缺失或过长')
+  let last=''
+  for(const r of book.archive) {
+    check(isDate(r.d) && r.d>last && r.d<=book.base && Array.isArray(r.v) && Array.isArray(r.b)
+      && r.v.length===r.b.length && r.v.length<=groups.size && r.v.every(n=>validNum(n,0))
+      && r.b.every(n=>validNum(n)) && validNum(r.total,0) && validNum(r.capital)
+      && Math.abs(sum(r.v)-r.total)<.011 && Math.abs(sum(r.b)-r.capital)<.011,'历史快照日期或总计不一致')
+    last=r.d
+  }
+  check(!last || last===book.base,'期初日期与历史末行不一致')
+  const periods=new Set()
+  for(const e of book.events) {
+    check(isDate(e.d) && e.d>=book.base && (!last || e.d>last) && e.d<=end,
+      '流水日期必须在期初'+(last?'之后':'当天或以后')+'且不晚于今天')
+    check(Object.hasOwn(actions,e.type) && (e.note==null || typeof e.note==='string' && e.note.length<=300),'流水类型或备注无效')
+    check(e.outside==null || typeof e.outside==='boolean','资金来源无效')
+    if(e.plan || e.type==='skip') {
+      const key=e.plan+'/'+e.period
+      check(idOK(e.plan) && isDate(e.period) && e.period<=e.d && !periods.has(key),'定投期次已处理或确认日早于计划日')
+      periods.add(key)
+    }
+    if(e.type==='skip')continue
+    if(!['deposit','withdraw','interest'].includes(e.type)) check(assets.has(e.asset),'该标的还有关联流水，无法删除')
+    if(['deposit','withdraw','interest','dividend','buy'].includes(e.type)) check(amount(e.amount),'金额须为正数，最多保留两位小数')
+    if(['buy','sell','adjust','reinvest'].includes(e.type)) {
+      check(validNum(e.qty,e.type==='adjust'?0:0.000001) && round(e.qty,6)===e.qty,'请输入有效份额，最多六位小数')
+      if(['buy','sell'].includes(e.type)) {
+        check(validNum(e.price,0.000001,1e8), '请填写实际成交价或确认净值')
+        check(validNum(e.fee??0,0) && round(e.fee??0)===(e.fee??0),'手续费无效')
+      }
+    }
+  }
+  for (const p of book.plans) {
+    check(assets.has(p.asset) && amount(p.amount) && Object.hasOwn(cycles,p.cycle) && isDate(p.start) && p.start>=book.base
+      && (!last || p.start>last) && typeof p.active==='boolean' && typeof p.outside==='boolean', '请检查定投标的、金额、周期及起始日期')
+  }
+  check(Array.isArray(book.prices) && book.prices.length<=50000,'手动报价列表无效')
+  const dates=new Set()
+  for(const p of book.prices) {
+    check(assets.has(p.asset) && isDate(p.d) && p.d<=end && validNum(p.p,0.000001,1e8) && !dates.has(p.asset+p.d),'手动报价日期、标的或价格无效')
+    dates.add(p.asset+p.d)
+  }
+  return book
+}
+
+export function verifyUnits(a, qty, available, selling) {
+  check(!a.pending,'请先核对 '+a.name+' 的期初份额')
+  if (selling) check(qty<=available+1e-7, a.name+' 的卖出数量超过持有数量')
+  if(exchange(a)) check(Number.isInteger(qty),'场内交易数量必须是整数')
+  const all=selling && Math.abs(available-qty)<1e-7
+  const odd=selling && exchange(a) && isMultiple(available-qty,a.step)
+  check(all || odd || isMultiple(qty,a.step), a.name+' 的数量须符合交易单位 '+a.step+'，也可全部卖出')
+}
+
+export function validateSeries(series, key) {
+  check(series?.key===key && isCode(key) && Object.hasOwn(types,series.kind) && Array.isArray(series.points) &&
+    series.points.length>0 && series.points.length<=30000, '行情数据格式不符')
+  let prev=''
+  for(const p of series.points) {
+    check(isDate(p.d) && p.d>prev && validNum(p.p,0.000001,1e8) &&
+      (series.kind!=='money' || p.p===1 && validNum(p.i??0,-1000,1000)) &&
+      (p.r===undefined || validNum(p.r,-1,10)) && (!p.a || validNum(p.a,0.000001,1e8)),'行情记录异常')
+    prev=p.d
+  }
+  return series
+}
