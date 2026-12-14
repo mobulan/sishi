@@ -79,7 +79,9 @@ function allocation() {
 }
 function trendData(a) {
   let perf=1
-  const rows=(S.market[a.key]?.points??[]).slice(-30)
+  const history=new Map((S.market[a.key]?.points??[]).slice(-30).map(p=>[p.d,p]))
+  for(const p of S.book.prices)if(p.asset===a.id)history.set(p.d,p)
+  const rows=[...history.values()].sort((x,y)=>x.d.localeCompare(y.d)).slice(-30)
   const points=rows.map(p=>a.kind==='money'?perf*=1+(p.i??0)/10000:p.p)
   if(a.quote) points.push(a.price)
   return points

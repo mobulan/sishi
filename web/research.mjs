@@ -69,10 +69,16 @@ function matrix() {
   const assets=S.view.assets
   if(assets.length<2)return `<section class="card">${empty('请先添加至少两个有历史行情的标的。')}</section>`
   const matrix=correlations(S.book,S.market,begin,today(),assets)
-  const label=a=>esc(a.kind==='manual'?a.name.slice(0,6):a.key.slice(-6))
+  const label=a=>{
+    if(a.kind==='manual')return esc(a.name.slice(0,6))
+    const id=code(a)
+    return esc(id)+(assets.some(x=>x.id!==a.id && code(x)===id)?
+      '<small>'+({f:'场外',sh:'沪市',sz:'深市'}[a.key.slice(0,-6)]||'')+'</small>':'')
+  }
   return `<section class="card corr-card">
     <div class="section-heading"><h2>日收益相关系数</h2><div class="heat-legend"><span>−1</span><i></i><span>+1</span></div></div>
-    <div class="table-scroll"><table class="matrix"><thead><tr><th>标的</th>${assets.map((a,i)=>`<th title="${esc(a.name)}">${label(a)}</th>`).join('')}</tr></thead>
+    ${assets.length>4?'<div class="scroll-tip">左右滑动可查看更多标的</div>':''}
+    <div class="table-scroll" role="region" aria-label="相关性矩阵，可横向滚动" tabindex="0"><table class="matrix"><thead><tr><th>标的</th>${assets.map((a,i)=>`<th title="${esc(a.name)}">${label(a)}</th>`).join('')}</tr></thead>
     <tbody>${assets.map((a,i)=>`<tr><th><b>${esc(a.name)}</b><small>${esc(code(a))}</small></th>
       ${matrix[i].map(({r,n},j)=>{
         const strength=r==null?0:Math.abs(r)

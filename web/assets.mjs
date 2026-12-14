@@ -86,13 +86,13 @@ function assetForm(item,existing=null,back,warning='') {
   const original=series?.points.findLast(p=>p.d<=book.base)
   const isMoney=a.kind==='money'
   const canOpen=!book.archive.length
-  const allowRemove=existing&&!a.qty&&!a.basis&&!a.opening && !book.events.some(e=>e.asset===a.id) && !book.plans.some(p=>p.asset===a.id)
+  const allowRemove=existing&&!a.qty&&!a.basis&&!a.opening && !book.events.some(e=>e.asset===a.id) && !book.plans.some(p=>p.asset===a.id) && !book.draft?.events.some(e=>e.asset===a.id)
   const value=isMoney?1:(a.price||original?.p||(!existing && book.base===today()?last?.p:0)||'')
   const first=canOpen&&!existing
   const fromOld=existing && a.inferred
   openModal(existing?'编辑标的':'添加持仓',`<div class="panel split"><div><b>${esc(a.name)}</b>
     <small class="subtext">${esc(code(a))}　${esc(titleFor(a))}</small></div>
-    ${last?`<div class="align-end"><b>${isMoney?fmt(last.i??0,4):price(last.p)}</b><small class="subtext">${last.d} ${isMoney?'万份':'净值'}</small></div>`:''}</div>
+    ${last?`<div class="align-end"><b>${isMoney?fmt(last.i??0,4):price(last.p)}</b><small class="subtext">${last.d} ${isMoney?'万份':exchange(a)?'收盘':'净值'}</small></div>`:''}</div>
     ${warning?note(esc(warning)+'，可以先添加并在持仓中补价。','warn'):''}
     <div class="fields">
     ${existing?input('name','显示名称',a.name,'required maxlength="80"','full'):''}
