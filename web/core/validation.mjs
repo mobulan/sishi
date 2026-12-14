@@ -65,7 +65,8 @@ export function validate(book, end = today()) {
     if(e.type==='skip')continue
     if(!['deposit','withdraw','interest'].includes(e.type)) check(assets.has(e.asset),'该标的还有关联流水，无法删除')
     if(['deposit','withdraw','interest','dividend','buy'].includes(e.type)) check(amount(e.amount),'金额须为正数，最多保留两位小数')
-    if(['buy','sell','adjust','reinvest'].includes(e.type)) {
+    if(e.type==='transfer')check(validNum(e.amount,0)&&round(e.amount)===e.amount&&validNum(e.price,0.000001,1e8),'转入的净投入或当日单价无效')
+    if(['transfer','buy','sell','adjust','reinvest'].includes(e.type)) {
       check(validNum(e.qty,e.type==='adjust'?0:0.000001) && round(e.qty,6)===e.qty,'请输入有效份额，最多六位小数')
       if(['buy','sell'].includes(e.type)) {
         check(validNum(e.price,0.000001,1e8), '请填写实际成交价或确认净值')

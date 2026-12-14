@@ -90,3 +90,12 @@ test('定投月末保留锚点，去重且跳过不改资产',()=>{
   b.events.push({...b.events[0],id:'two'})
   assert.throws(()=>replay(b,{}, {},'2024-04-01'),/期次/)
 })
+
+test('转入已有持仓时原有浮盈不计入转入日收益',()=>{
+  const b=fixture()
+  b.events=[{type:'transfer',asset:'a',id:'t',d:d1,price:1,qty:100,amount:83}]
+  const x=replay(b,data,{},d2)
+  assert.equal(x.rows[1].pnl,0);assert.equal(x.current.pnl,20)
+  assert.equal(x.capital,83);assert.equal(x.profit,37);assert.equal(x.cash,0)
+  assert.equal(x.current.nav,1.2)
+})

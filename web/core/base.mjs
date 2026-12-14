@@ -26,7 +26,7 @@ export const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi))
 export const exchange = a => a.kind === 'stock' || a.kind === 'etf'
 export const unit = a => a.kind === 'stock' ? '股' : '份'
 export const types = {fund:'场外基金', money:'货币基金', etf:'场内基金', stock:'股票', manual:'手动计价'}
-export const actions = {buy:'买入', sell:'卖出', deposit:'存入', withdraw:'取出', dividend:'现金分红',
+export const actions = {transfer:'转入持仓',buy:'买入', sell:'卖出', deposit:'存入', withdraw:'取出', dividend:'现金分红',
   reinvest:'红利再投', adjust:'份额校准', interest:'现金利息', skip:'跳过定投'}
 export const cycles = {daily:'每天', weekly:'每周', biweekly:'每两周', monthly:'每月'}
 export const uid = () => 's' + [...crypto.getRandomValues(new Uint32Array(3))].map(x=>x.toString(36)).join('')

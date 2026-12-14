@@ -11,6 +11,7 @@ export function settlement(e) {
   return 0
 }
 export function external(e) {
+  if(e.type==='transfer')return e.amount
   const cash=settlement(e)
   if(e.type==='withdraw'||e.type==='deposit') return cash
   return e.outside && ['buy','sell','dividend'].includes(e.type) ? -cash : 0
@@ -19,6 +20,20 @@ function transact(state,e) {
   if(e.type==='skip') return
   const cash=settlement(e), flow=external(e)
   const a=state.byId.get(e.asset)
+  if(e.type==='transfer') {
+    check(!a.pending,'请先核对期初份额')
+    check(!exchange(a) || Number.isInteger(e.qty),'场内份额应为整数')
+    check(a.kind!=='money' || e.price===1,'货币基金面值应为 1')
+    if(a.markDate<e.d || !a.price){a.price=e.price;a.markDate=e.d;a.source='转入单价'}
+    a.qty=units(a.qty+e.qty)
+    a.basis=round(a.basis+e.amount,8)
+    state.capital=round(state.capital+e.amount,8)
+    // Existing gains belong to the time before this holding joined the book.
+    const transferred=round(e.qty*e.price)
+    a.flow=round(a.flow+transferred)
+    state.transferred=round(state.transferred+transferred-e.amount)
+    return
+  }
   const buying=e.type==='buy'
   if (buying || e.type==='sell') {
     const fee=e.fee??0
@@ -92,7 +107,7 @@ function applyQuote(a,q,end) {
 function addRow(rows,r) {
   const prev=rows.at(-1)
   r.profit=round(r.total-r.capital)
-  r.flow=prev?round(r.capital-prev.capital):r.capital
+  r.flow=prev?round(r.capital-prev.capital+(r.preGain||0)):r.capital
   r.pnl=prev?round(r.total-prev.total-r.flow):0
   r.change=prev?.total>0 ? r.pnl/prev.total : null
   r.nav=(prev?.nav??1)*(1+(r.change??0))
@@ -172,6 +187,7 @@ export function replay(book,market={},quotes={},end=today()) {
   }
   let todayMarked=false
   for(const [d,slot] of agenda(book,state,market,end)) {
+    state.transferred=0
     let observed=false, effective=false, estimated=false
     for(const a of state.assets) {
       const i=state.indexes.get(a.group)
@@ -192,6 +208,7 @@ export function replay(book,market={},quotes={},end=today()) {
     if(!effective && !slot.events.length && d!==end && d!==book.base) continue
     const row=tick(state,book,d)
     if(d===book.base && !book.archive.length)for(const a of state.assets)a.pnl=0
+    row.preGain=state.transferred
     row.estimated=estimated
     row.observed=observed || (weekday(d) && (d===book.base || slot.events.length>0 ||
       effective && !state.assets.some(a=>a.qty>0 && a.kind!=='money')))

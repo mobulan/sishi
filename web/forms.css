@@ -108,3 +108,19 @@ details[open] summary{margin-bottom:8px}
   .notice {font-size:12px}
   .scroll-list {max-height:46dvh}
 }
+
+.search-box {display:flex;align-items:center;position:relative;color:var(--sub)}
+.search-box>.ico {position:absolute;left:13px}
+.search-box input[type=search] {padding-left:42px!important}
+.menu.results button>.tag {margin-left:auto}
+.menu.results button>.ico:last-child {margin-left:0}
+.menu.results button>span:nth-child(2){flex:1}
+.align-end {text-align:right}
+.plot.detail-plot {min-height:180px}
+.asset-period {align-self:center;gap:10px}
+.asset-period button {min-width:56px}
+@media(max-width:720px) {
+ .asset-period {gap:3px}
+ .asset-period button {min-width:0}
+ .menu.results button {gap:8px}
+}

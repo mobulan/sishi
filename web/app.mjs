@@ -2,6 +2,9 @@ import {S,enterPage,setActions,after,load,refresh,closeModal,modal,showError} fr
 import {$,esc,icon,btn,note} from './ui.mjs'
 import {header,navigation,welcome,dashboard} from './dashboard.mjs'
 import './settings.mjs'
+import './assets.mjs'
+import {plans} from './plans.mjs'
+import {ledger} from './transactions.mjs'
 import {today} from './core/base.mjs'
 
 S.render=()=>{
@@ -9,7 +12,7 @@ S.render=()=>{
   document.title=(S.book?.name||'永久投资组合')+' · 四时'
   $('#header').innerHTML=header()
   $('#dock').innerHTML=S.book?navigation(true):''
-  const page=S.book?({home:dashboard}[S.page]||dashboard)():welcome()
+  const page=S.book?({home:dashboard,ledger,plans}[S.page]||dashboard)():welcome()
   $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
 }
 setActions({

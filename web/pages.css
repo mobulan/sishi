@@ -1,0 +1,87 @@
+/* Transaction ledger and plans */
+.summary-grid {padding:24px 28px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-bottom:20px}
+.summary-grid .stat {padding-left:24px;border-left:1px solid var(--line)}
+.summary-grid .stat:first-child {padding-left:0;border-left:0}
+.summary-grid .stat strong {font-size:23px}
+.book-list {overflow:hidden}
+.book-list .section-heading,.analysis-heading {padding:21px 26px}
+.filter-line {display:flex;align-items:center;justify-content:space-between;padding:0 26px 16px;color:var(--sub);font-size:13px}
+.filter {max-width:270px}
+.filter>span {display:none}
+.filter select {font-size:13px;padding:6px 10px;min-height:34px}
+.event-row,.flow-row,.snapshot-label {display:grid;align-items:center;gap:15px;width:100%;padding:15px 26px;text-align:left;min-height:68px;border-bottom:1px solid var(--line);font-size:14px}
+.event-row {grid-template-columns:112px 82px minmax(125px,2fr) 1fr 1fr 18px}
+.tx-count,.tx-money,.snapshot-label>span:not(:first-child) {text-align:right}
+.event-row small,.snapshot-label small {color:var(--sub);display:block;font-size:12px;margin-top:3px;overflow-wrap:anywhere}
+.event-row>.ico,.flow-row>.ico {color:var(--muted)}
+.event-main {min-width:0;overflow-wrap:anywhere}
+.event-main b {font-weight:560}
+.flow-row {grid-template-columns:112px auto 1fr 16px;min-height:51px;padding:11px 5px;font-size:13px}
+.flow-row b {text-align:right}
+.excel-flows {padding:14px 26px 24px}
+.excel-flows .hint {margin-bottom:10px}
+.snapshot-label {grid-template-columns:repeat(5,minmax(0,1fr))}
+.snapshot-label:not(.snap),.row-label {color:var(--sub);font-size:12px;background:#f7f9f8;min-height:38px;padding-top:9px;padding-bottom:9px;font-weight:500}
+.event-row:not(.row-label):hover,.flow-row:hover,.snap:hover {background:#f8fbfa}
+.event-row:not(.row-label):active,.flow-row:active,.snap:active {transform:none}
+.modal-body .event-row {grid-template-columns:90px auto 1fr 1fr;padding:8px 0;gap:8px;font-size:13px}
+.modal-body .event-row>.ico,.modal-body .event-row>.tx-count {display:none}
+.modal-body .event-row .subtext {display:none}
+.load-more {text-align:center;padding:10px}
+#trade-preview strong {font-size:19px}
+@media(max-width:960px) {
+  .summary-grid {padding:20px;gap:14px}
+  .summary-grid .stat {padding-left:15px}
+  .summary-grid .stat strong {font-size:19px}
+  .event-row {grid-template-columns:95px 70px minmax(110px,2fr) 1fr 1fr 15px;gap:9px;padding:11px 20px;font-size:13px}
+}
+@media(max-width:720px){
+  .summary-grid {grid-template-columns:1fr 1fr;gap:17px 12px;padding:17px;margin-bottom:14px}
+  .summary-grid .stat {border:none;padding:0}
+  .summary-grid .stat>span:first-child {font-size:12px}
+  .summary-grid .stat strong {font-size:17px}
+  .book-list .section-heading,.analysis-heading {padding:16px}
+  .book-list .section-heading .seg button {font-size:12px;padding:5px 9px}
+  .book-list .section-heading .hint {font-size:10px}
+  .filter-line {padding:0 16px 10px;font-size:12px}
+  .filter {width:67%}
+  .filter select {font-size:13px;min-height:33px;padding:6px!important}
+  .event-row,.modal-body .event-row {grid-template-columns:auto minmax(0,1fr) auto;gap:5px 9px;padding:14px 15px;min-height:70px;font-size:13px}
+  .modal-body .event-row {padding:9px 0}
+  .event-row .day {grid-row:2;grid-column:1/3;font-size:11px;color:var(--sub)}
+  .tx-count {grid-column:3;grid-row:2;font-size:11px;color:var(--sub)}
+  .event-main {grid-row:1;grid-column:2}
+  .event-row small {display:none}
+  .event-row .tag {font-size:11px;padding:3px 5px}
+  .event-main b {white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis}
+  .tx-money {grid-row:1;grid-column:3}
+  .event-row>.ico,.event-row.row-label {display:none}
+  .excel-flows {padding:12px 15px 20px}
+  .snapshot-label {grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;padding:10px 15px;min-height:57px}
+  .snapshot-label>span:nth-child(3),.snapshot-label>span:nth-child(5){display:none}
+  .snapshot-label small {font-size:10px}
+  .flow-row {grid-template-columns:83px auto 1fr 14px;font-size:12px;gap:9px}
+  .trade-type button {font-size:12px;padding:6px}
+}
+
+.plan-banner {display:flex;gap:14px;align-items:center;background:#e4f1eb;border-radius:14px;color:#255e4e;padding:16px 21px;margin-bottom:19px}
+.plan-banner small {display:block;margin-top:3px;color:#497669}
+.plans-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.plan-tile {padding:21px 23px}
+.plan-tile .panel {margin:18px 0;font-size:13px}
+.plan-tile .panel span {color:var(--sub)}
+.plan-amount {margin-top:18px;margin-bottom:4px;display:flex;align-items:center;gap:6px;color:var(--sub);font-size:13px}
+.plan-amount strong {font:620 27px var(--number);color:var(--text)}
+.plan-amount .tag {margin-left:auto}
+.plan-btns .btn {font-size:13px;padding:7px 11px;min-height:35px}
+.no-plans {display:flex;min-height:328px;justify-content:center;align-items:center;gap:14px;flex-direction:column;padding:30px;text-align:center}
+.no-plans p {color:var(--sub);max-width:350px;line-height:1.75}
+.no-plans .symbol {width:53px;height:53px;border-radius:17px}
+.no-plans .btn {margin-top:10px}
+@media(max-width:1090px){.plans-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px) {
+  .plans-grid {grid-template-columns:1fr;gap:14px}
+  .plan-tile {padding:18px}
+  .plan-banner {padding:14px;font-size:13px;gap:11px;margin-bottom:14px}
+  .plan-banner small {font-size:11.5px}
+}
