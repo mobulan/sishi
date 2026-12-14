@@ -1,0 +1,63 @@
+import {S,enterPage,setActions,after,load,refresh,closeModal,modal,showError} from './state.mjs'
+import {$,esc,icon,btn,note} from './ui.mjs'
+import {header,navigation,welcome,dashboard} from './dashboard.mjs'
+import './settings.mjs'
+import {today} from './core/base.mjs'
+
+S.render=()=>{
+  document.body.classList.toggle('masked',S.hidden)
+  document.title=(S.book?.name||'永久投资组合')+' · 四时'
+  $('#header').innerHTML=header()
+  $('#dock').innerHTML=S.book?navigation(true):''
+  const page=S.book?({home:dashboard}[S.page]||dashboard)():welcome()
+  $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
+}
+setActions({
+  close:()=>closeModal(),
+  back:()=>S.dialog?.back?.(),
+  reload:()=>location.reload(),
+  refresh:()=>refresh(true),
+  range:id=>{S.range=id;after()},
+  metric:id=>{S.metric=id;after()},
+  group:id=>{S.group=S.group===id?'':id;after();$('#holdings').scrollIntoView({block:'nearest',behavior:'smooth'})},
+  hide:()=>{S.hidden=!S.hidden;localStorage.setItem('sishi:hidden',S.hidden);after()}
+})
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-act]')
+  if(!el || el.disabled || S.writing)return
+  const fn=S.actions[el.dataset.act]
+  if(fn)try{await fn(el.dataset.id,el)}catch(err){showError(err)}
+})
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('[role=button][data-act]') && ['Enter',' '].includes(e.key)){
+    e.preventDefault();e.target.click()
+  }
+})
+window.addEventListener('hashchange',()=>enterPage(location.hash.slice(1)))
+window.addEventListener('unhandledrejection',e=>showError(e.reason))
+async function start() {
+  try {
+    await load(true)
+    if(location.hash)enterPage(location.hash.slice(1))
+  } catch(e) {
+    $('#app').innerHTML=`<div class="wrap"><section class="card welcome"><h2>暂时无法连接</h2>${note(esc(e.message),'warn')}${btn('reload','重试','primary','refresh')}</section></div>`
+    return
+  }
+  let previous=today(),ticks=0
+  async function check() {
+    if(document.hidden||S.writing||!$('#app'))return
+    try {
+      await load()
+      if(!S.book||modal().open)return
+      const next=today(),time=new Date(Date.now()+28800000)
+      const open=time.getUTCDay()>0&&time.getUTCDay()<6&&time.getUTCHours()>=9&&time.getUTCHours()<=16
+      ticks++
+      if(previous!==next||ticks%40===0){previous=next;await refresh(false)}
+      else if(open&&ticks%2===0)await refresh(false,false,true)
+    }catch(err){if(!S.disconnected){S.disconnected=true;showError(err)}}
+  }
+  setInterval(check,30000)
+  document.addEventListener('visibilitychange',check)
+  window.addEventListener('online',()=>refresh(true))
+}
+start()

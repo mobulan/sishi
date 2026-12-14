@@ -1,0 +1,240 @@
+import {S,copyBook,setActions,save,openModal,confirmBox,closeModal,toast,showError,modal,requestSeries} from './state.mjs'
+import {api} from './api.mjs'
+import {blankBook,uid,round,today,sum} from './core/base.mjs'
+import {replay} from './core/ledger.mjs'
+import {validate,validateSeries} from './core/validation.mjs'
+import {esc,$,all,act,btn,icon,iconBtn,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
+
+export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
+
+function settings() {
+  openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.local?'本机账本':'手机访问','pale')}</div>
+  <div class="menu">
+  ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
+  ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
+  ${menuEntry('sources','refresh','行情与手动报价')}
+  ${S.local?menuEntry('share','phone','手机访问','同一局域网内临时连接'):''}
+  ${menuEntry('backup','download','导出完整备份','包含账本、历史和已缓存的行情')}
+  ${menuEntry('csv','book','导出 CSV 明细')}
+  ${S.local?menuEntry('previous','clock','恢复历史版本','保留最近 30 次保存前的账本')+menuEntry('restore','upload','导入四时备份')+menuEntry('excel','upload','从 Excel 迁移','读取原模板的历史和期初持仓'):''}
+  ${menuEntry('method','info','收益口径与使用说明')}
+  ${S.local?menuEntry('exit','power','关闭本机服务','','','danger-text'):''}
+  </div><div class="version">四时 v${esc(S.app)}　数据保存在电脑的 data 目录</div>`)
+}
+function targets(create=false) {
+  const book=create?blankBook():copyBook()
+  openModal(create?'创建组合':'目标与规则',`<div class="fields">
+    ${input('name','组合名称',book.name,'required maxlength="40"','full')}
+    ${!book.archive.length?dateField('base','期初日期',book.base)+num('cash','期初可用余额（元）',book.cash,'min="0"'):''}
+    ${num('threshold','再平衡阈值（百分点）',round(book.threshold*100,6),'min="0" max="100"')}
+    ${num('rf','年化无风险利率（%）',round(book.rf*100,6),'min="-50" max="100"')}
+    </div>
+    <div class="split"><h3>资产类别与目标占比</h3>${btn('equal','平均分配','link')}</div>
+    <div class="target-grid muted"><span>名称</span><span>目标（%）</span><span></span></div>
+    <div class="stack tight" id="group-list"></div>
+    <div class="split">${btn('plus-group','添加类别','quiet','plus')}<b id="weight-total"></b></div>
+    ${note(create?'建议将期初设为首次建仓日。已有持仓可以按份额和净投入录入。':'单类偏差严格大于阈值时提示再平衡。无风险利率仅用于夏普比率。已有历史的类别会保留，可将目标设为 0。')}`,
+    {ok:create?'创建组合':'保存规则',mount(form){
+      const list=$('#group-list',form)
+      function total() {
+        const n=sum(all('[name=target]',list).map(el=>Number(el.value)))
+        const label=$('#weight-total')
+        label.className=Math.abs(n-100)<1e-6?'dn':'warning'
+        label.textContent='合计 '+fmt(n,4,0)+'%'
+      }
+      function row(g,i) {
+        const removable=g.id!==book.cashGroup && !book.assets.some(a=>a.group===g.id) && (!book.archive.length || i>=book.archive[0].v.length)
+        return `<div class="target-grid" data-group="${esc(g.id)}"><span><i class="legend-dot" style="background:${groupColor(i)}"></i><input aria-label="类别名称" name="category" required maxlength="20" value="${esc(g.name)}"></span><input aria-label="目标百分比" name="target" type="number" min="0" max="100" step="any" required inputmode="decimal" value="${round(g.target*100,6)}">${removable?iconBtn('drop-group','移除类别','minus'):g.id===book.cashGroup?'<span class="muted" title="可用余额归属">'+icon('cash')+'</span>':'<span></span>'}</div>`
+      }
+      list.innerHTML=book.groups.map(row).join('')
+      list.addEventListener('input',total)
+      form.addEventListener('click',e=>{
+        const el=e.target.closest('[data-act]')
+        if(!el)return
+        if(el.dataset.act==='drop-group')el.closest('.target-grid').remove()
+        if(el.dataset.act==='plus-group') {
+          if(list.children.length>=24)return toast('最多支持 24 类资产',true)
+          list.insertAdjacentHTML('beforeend',row({id:uid(),name:'',target:0},list.children.length))
+          list.lastElementChild.querySelector('input').focus()
+        }
+        if(el.dataset.act==='equal'){
+          const fields=all('[name=target]',list),v=Math.floor(10000/fields.length)/100
+          fields.forEach((el,i)=>el.value=i===fields.length-1?round(100-v*i):v)
+        }
+        total()
+      })
+      total()
+    },submit:async(fd,form)=>{
+      book.name=fd.get('name').trim()
+      book.groups=all('[data-group]',form).map(el=>({id:el.dataset.group,name:$('[name=category]',el).value.trim(),target:+$('[name=target]',el).value/100}))
+      book.threshold=+fd.get('threshold')/100;book.rf=+fd.get('rf')/100
+      if(!book.archive.length){book.base=fd.get('base');book.cash=+fd.get('cash')}
+      await save(book,create?'组合已创建':'组合规则已保存')
+      if(create)S.actions.find()
+    }})
+}
+function calibrate() {
+  const book=copyBook(), list=book.assets.filter(a=>a.inferred || a.pending || a.qty || a.basis)
+  if(!list.length) return openModal('期初持仓',note('尚无期初标的。可在添加标的时录入，或通过持仓详情修改。'))
+  openModal('核对期初份额',`${note('请核对 '+book.base+' 收盘后的份额。校准会重算后续持仓，保留此前的历史和净投入。若要按今天的持有数量调整，请使用「记一笔 → 份额校准」。')}
+    <div class="stack">${list.map(a=>{
+      const s=S.market[a.key],moneyFund=(s?.kind||a.kind)==='money'
+      const dayPrice=moneyFund?1:a.price||s?.points.find(p=>p.d===book.base)?.p
+      const q=a.qty || (dayPrice?round((a.opening||0)/dayPrice):0)
+      return `<div class="panel stack tight"><div class="split"><b>${esc(a.name)}</b>${tag(a.pending?'待补价':a.inferred?'推算值':'已确认',a.inferred?'sun':'pale')}</div>
+      <small class="muted">${esc(code(a))}　期初市值 ${money(a.opening??a.qty*a.price)} 元${a.inferred?moneyFund?'　按面值计':'　近 10 次匹配 '+Number(a.matches||0)+' 次':''}</small>
+      <div class="fields">${num('qty-'+a.id,'实际份额',q,'min="0"') }${num('price-'+a.id,'期初单价',dayPrice||'','min="0.000001" '+(moneyFund?'readonly':''))}</div></div>`
+    }).join('')}</div>
+    <label class="checkline"><input type="checkbox" required>我已核对上述期初数据</label>`,
+  {ok:'确认份额',submit:async fd=>{
+    for(const a of list){
+      a.qty=+fd.get('qty-'+a.id);a.price=+fd.get('price-'+a.id)
+      if(a.pending && S.market[a.key])a.kind=S.market[a.key].kind
+      a.pending=false;a.inferred=false
+    }
+    await save(book,'已按期初份额重算持仓')
+  }})
+}
+
+function sources() {
+  openModal('行情详情',`<div class="stack tight">${S.view.assets.map(a=>`<div class="line">
+    <div><b>${esc(a.name)}</b><small>${esc(code(a))}　${esc(S.market[a.key]?.source||a.source)}</small>
+    <small>${a.kind==='money'?'万份收益 '+fmt(a.rate,4):'已公布 '+price(a.reported)}　${esc(a.published||'—')}</small>
+    ${a.quote?`<small>${esc(a.quote.source)} ${price(a.price)}　${esc(a.quote.d)} ${esc(a.quote.t)}</small>`:''}
+    ${S.issues[a.key]?`<small class="warning">${esc(S.issues[a.key])}</small>`:''}</div>
+    ${a.kind!=='money'?btn('manual-price','补价','small-outline','',a.id):tag('按日计息')}</div>`).join('')||empty('没有已添加的标的')}</div>
+    ${note('开页时补齐历史，交易时段前台约每分钟检查一次报价。估值早于或等于已公布净值日期时不覆盖净值。货币基金按万份收益估算每日再投。')}
+    ${note('行情查询只发送搜索词或代码。交易、金额和份额留在本机。')}`,
+  {footer:btn('refresh-close','重新获取行情','primary','refresh')})
+}
+function manualPrice(id) {
+  const a=S.view.assets.find(x=>x.id===id)
+  const previous=S.book.prices.filter(p=>p.asset===id).sort((a,b)=>b.d.localeCompare(a.d))
+  openModal('手动报价',`<b>${esc(a.name)}</b>
+    <div class="fields">${dateField('d','报价日期') }${num('p','单价（元）',a.price||'','min="0.000001"')}</div>
+    ${note('手动价格覆盖同日自动价格。后续有更新日期的行情时，将继续自动计价。')}
+    ${previous.map(p=>`<div class="split"><span>${p.d}　${price(p.p)}</span>${btn('remove-price','移除','link danger-text','',p.d)}</div>`).join('')}`,
+  {ok:'保存报价',back:()=>S.actions.asset(id),mount(form){
+    form.addEventListener('click',async e=>{
+      const el=e.target.closest('[data-act="remove-price"]')
+      if(el) {
+        const b=copyBook();b.prices=b.prices.filter(p=>p.asset!==id || p.d!==el.dataset.id)
+        try{await save(b,'已移除手动报价')}catch(err){showError(err)}
+      }
+    })
+  },submit:async fd=>{
+    const b=copyBook(), d=fd.get('d')
+    b.prices=b.prices.filter(p=>p.asset!==id||p.d!==d)
+    b.prices.push({asset:id,d,p:+fd.get('p')})
+    await save(b,'报价已保存')
+  }})
+}
+
+function method() {
+  openModal('收益口径与使用说明',`<div class="prose">
+    <h3>日常只记资金和成交</h3><p>净值按持有份额自动计算。银行卡直接买入、卖出直接取现，选择外部资金即可同时记录本金。用组合可用余额交易时，只在转入转出时改动本金。现金类的货币基金需要赎回后才能作为余额使用。</p>
+    <h3>净投入与盈亏</h3><p>总资产减去净投入等于累计盈亏。首页累计收益率沿用 Excel 的盈亏除以净投入口径。单只标的以含费买入额减去卖出净回款及现金分红记净投入。净投入不为正时不计算这个比率。</p>
+    <h3>时间加权收益率</h3><p>假设资金在日末进出，每日先从资产变化中扣除净入金，再除以上次市值，按日复合。图表按区间起点归零。旧记录按相邻快照的本金变化近似推算。与首页的累计收益率通常不同。</p>
+    <h3>行情与确认</h3><p>场内市值按市场价，场外按公布单位净值或更新的当日盘中估算。分时曲线可来自不同估算源。货币基金以 1 元面值按日估计收益再投，具体到账时间和取整方式以平台为准。份额不一致时可按回单校准。</p>
+    <h3>调仓</h3><p>单类绝对偏差严格超过 ${fmt(S.book.threshold*100,4,0)} 个百分点时提醒。智能买卖以总资产乘总偏离度为分界，超过时按目标分配，否则存入填坑、取出削峰。调仓只生成清单，请在真实成交后核对再记账。</p>
+    <h3>风险指标</h3><p>波动率以观察日收益的样本标准差乘 √252。夏普用日均超额收益除以日波动率再乘 √252，当前无风险年利率为 ${pct(S.book.rf)}。风险样本剔除当日未确认的估算，周末货基收益合并至下一观察日。年化收益与资金加权收益按实际日数和 365 天折算。短于 30 天不年化。</p>
+  </div>`,{size:'medium'})
+}
+function threshold() {
+  const v=S.view
+  openModal('组合偏差',`<div class="panel split">${amountStat('总偏离度',pct(v.theta))}${amountStat('智能买卖分界（元）',money(v.boundary))}</div>
+    <div class="prose">总偏离度是各类别实际占比与目标占比之差的绝对值之和。单类偏差超过 ${fmt(S.book.threshold*100,4,0)} 个百分点才触发再平衡提醒。</div>
+    <div>${v.groups.map(g=>`<div class="line"><div><b>${esc(g.name)}</b><small>实际 ${pct(g.ratio)}　目标 ${pct(g.target)}</small></div><div><b>${pct(g.diff,true)}</b><small>调至目标 ${money(g.gap,true)} 元</small></div></div>`).join('')}</div>`,
+    {footer:btn('targets','调整规则','outline')+btn('rebalance','试算调仓','primary','swap')})
+}
+
+async function share() {
+  const status=await api('share')
+  const connected=status.active
+  openModal('手机访问',`${connected?
+    `<div class="center"><h3>用同一 Wi-Fi 下的手机扫码</h3><p class="hint">电脑保持运行，本次连接于 ${esc(status.until)} 到期</p></div>
+    <img class="qr" alt="手机访问二维码" src="${esc(status.qr)}">
+    <div class="inline-action"><input name="link" readonly aria-label="访问链接" value="${esc(status.link)}">${btn('copy-share','复制','outline','copy')}</div>
+    ${note('持有链接者可以查看和修改账本，请妥善保管。仅在可信局域网使用，传输为 HTTP 明文。关闭后链接立即失效。','warn')}`:
+    `<div class="prose"><h3>让手机与电脑用同一本账</h3>选择电脑所连 Wi-Fi 的局域网地址。开启后扫码即可读写账本，有效期两小时。电脑需要保持运行。</div>
+    ${status.ips.length?select('ip','本机局域网地址',status.ips.map(x=>[x,x]),status.ips[0]):note('暂未检测到局域网，请先连接 Wi-Fi。','warn')}
+    ${note('二维码在本机生成。局域网连接使用 HTTP 明文，仅在可信的私人网络开启。系统如提示网络权限，请仅允许专用网络。','warn')}`}
+    <p class="hint">扫码后无法打开时，请用系统浏览器打开链接，检查两台设备是否在同一局域网、路由器是否开启了设备隔离，或换一个网卡地址。</p>`,
+    {ok:connected?'关闭手机访问':status.ips.length?'开启临时访问':'',danger:connected,
+      submit:async fd=>{await api('share',{enable:!connected,ip:fd.get('ip')||''});if(connected){closeModal();toast('已关闭手机访问')}else await share()}})
+}
+
+function backup() {
+  const keys=S.book.assets.map(a=>a.key)
+  const data={format:'sishi-1',createdAt:new Date().toISOString(),book:S.book,
+    market:Object.fromEntries(Object.entries(S.market).filter(([key])=>keys.includes(key)))}
+  download('四时备份-'+today()+'.json',JSON.stringify(data))
+  toast('已导出含个人持仓的备份，请妥善保管')
+}
+async function previous() {
+  const names=await api('backups')
+  openModal('恢复历史版本',`${note('每次保存前自动留存一份账本，最新版本在前。选择后可先预览。')}
+  <div class="menu">${names.map(s=>menuEntry('preview-backup','clock',
+   s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'　'+s.slice(9,11)+':'+s.slice(11,13)+':'+s.slice(13,15),'',s)).join('') || empty('暂无历史版本')}</div>`)
+}
+function pickFile(excel=false) {
+  const file=document.createElement('input');file.type='file';file.accept=excel?'.xlsx,.xlsm':'.json'
+  file.onchange=async()=>{
+    const f=file.files[0];if(!f)return
+    try{
+      if(f.size>(excel?12:80)*1024**2)throw new Error('文件过大，请检查导入文件')
+      openModal('读取文件',empty(excel?'正在核对历史记录并查询期初净值…':'正在检查备份…'))
+      const token=S.dialog
+      const data=excel?{book:await api('workbook',f)}:JSON.parse(await f.text())
+      if(token!==S.dialog)return
+      if(!excel&&data.format!=='sishi-1')throw new Error('请选择由四时导出的完整 JSON 备份')
+      await previewImport(data,excel?'从工作簿迁移':'导入备份')
+    }catch(e){showError(e)}
+  }
+  file.click()
+}
+async function previewImport(data,title) {
+  const b=validate(data.book), market={}
+  for(const a of b.assets) {
+    if(data.market?.[a.key])market[a.key]=validateSeries(data.market[a.key],a.key)
+    else if(S.market[a.key])market[a.key]=S.market[a.key]
+    else if(a.kind!=='manual') {
+      try{market[a.key]=await requestSeries(a.key,'cache')}catch{/* Quote refresh after import. */}
+    }
+  }
+  const summary=replay(b,market,{})
+  const pending=b.assets.filter(a=>a.pending).length
+  openModal(title,`<div class="panel stack"><h3>${esc(b.name)}</h3>
+    <div class="fields">${amountStat('期初日期',esc(b.base))}${amountStat('历史快照',b.archive.length+' 条')}
+    ${amountStat('持仓标的',b.assets.length+' 个') }${amountStat('交易流水',b.events.length+' 条')}
+    ${amountStat('净投入',money(summary.capital))}${amountStat('按现有报价估值',money(summary.total))}</div></div>
+    ${pending?note(pending+' 项缺少期初净值，将暂按原市值保留，导入后请核对。','warn'):''}
+    ${b.assets.some(a=>a.inferred)?note('工作簿没有实际份额，已按期初市值推算。请在导入后核对。'):''}
+    ${S.book||S.damaged?note('确认后会替换当前账本，原有文件会在本机保留副本。','warn'):''}`,
+    {ok:'确认导入',submit:async()=>{
+      const old=S.market,oldQuotes=S.quotes
+      S.market=market;S.quotes={}
+      try {
+        if(data.market)for(const s of Object.values(market))await api('series',s)
+        await save(b,'已导入账本',{repair:S.damaged,replace:true})
+      }catch(e){S.market=old;S.quotes=oldQuotes;throw e}
+    }})
+}
+function quit() {
+  confirmBox('关闭本机服务','本机与手机将断开连接，已保存的数据会保留。下次双击程序即可重新打开。','关闭服务',async()=>{
+    await api('exit',{})
+    closeModal()
+    document.body.innerHTML='<main class="loading"><img width="48" src="./icon.svg" alt=""><h2>本机服务已关闭</h2>可以关闭此标签页了</main>'
+  },true,settings)
+}
+
+setActions({settings,targets:()=>targets(),new:()=>targets(true),method,calibrate,threshold,sources,share,
+  backup,previous,restore:()=>pickFile(),excel:()=>pickFile(true),exit:quit,
+  'manual-price':manualPrice,'preview-backup':async name=>previewImport({book:await api('backups?name='+encodeURIComponent(name))},'恢复此版本'),
+  'refresh-close':()=>{closeModal();return S.actions.refresh()},
+  'copy-share':async()=>{
+    const input=$('input[name=link]',modal())
+    try{await navigator.clipboard.writeText(input.value);toast('链接已复制')}
+    catch{input.select();toast('请复制已选中的文字')}
+  }
+})

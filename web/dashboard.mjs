@@ -1,0 +1,147 @@
+import {S} from './state.mjs'
+import {act,btn,iconBtn,segment,esc,fmt,pct,money,qty,price,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
+import {lineChart,spark,ring} from './charts.mjs'
+import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
+
+export const tabs=[['home','组合概览','home','概览'],['ledger','交易账本','book','账本'],['plans','定投计划','calendar','定投'],['research','分析回测','stats','分析']]
+const periods=[['1','近1月'],['3','近3月'],['6','近半年'],['12','近1年'],['all','全部']]
+export const ranges=(name,value)=>segment(name,periods,value,'ranges')
+export const subset=(rows,value)=>value==='all'?rows:rows.filter(r=>r.d>=monthShift(today(),-Number(value)))
+export function navigation(mobile=false) {
+  return tabs.map(([id,label,key,small],i)=>`${i===2&&mobile?iconBtn('record','记一笔','plus','','add-dock'):''}<a href="#${id}" class="nav-item ${S.page===id?'active':''}" ${S.page===id?'aria-current="page"':''}>${icon(key,mobile?21:17)}${mobile?small:label}</a>`).join('')
+}
+export function header() {
+  return `<div class="wrap headbar"><a class="brand" href="#home"><img alt="" src="./icon.svg" width="33" height="33">四时</a>
+  ${S.book?`<nav class="nav" aria-label="主导航">${navigation()}</nav>`:''}
+  <div class="tools">${!S.local?tag('手机端'):(S.book?iconBtn('share','手机访问','phone'):'')}
+  ${S.book?iconBtn('settings','组合设置与数据管理','settings'):''}</div></div>`
+}
+export function syncLabel() {
+  const count=Object.keys(S.issues).length
+  const status=S.offline?'离线缓存':count?'部分行情待更新':!S.updated?(S.syncing?'更新中':'本地账本'):S.updated+' 更新'
+  return `<button type="button" class="sync ${S.offline||count?'stale':''}" ${act('refresh')} title="刷新行情"><i></i>${status}${icon('refresh',14)}</button>`
+}
+export function topbar(title,actions='',suffix='') {
+  return `<div class="page-heading"><div class="page-title"><h1>${esc(title)}</h1>${suffix}</div><div class="actions">${actions}</div></div>`
+}
+
+export const percentTick=(v,step)=>pct(v,false,Math.abs(step)>=.00999?1:Math.abs(step)>=.001?2:3).replace('.0%','%')
+export function performanceChart() {
+  const {view:v,metric,hidden}=S
+  const rows=subset(v.rows,S.range)
+  const start=rows[0].nav
+  const main=metric==='value'
+  const profit=metric==='profit'
+  const list=main?[{label:'总资产',get:r=>r.total},{label:'净投入',get:r=>r.capital,dash:true,color:'#b18c54',stair:true}]
+    :profit?[{label:'累计盈亏',get:r=>r.profit}]
+    :[{label:'区间收益率',get:r=>start>0?r.nav/start-1:0,format:v=>pct(v,true)}]
+  return lineChart(rows,list,{
+    zero:!main,currency:main||profit,hidden:hidden&&(main||profit),
+    tick:main||profit?v=>fmt(v,0):percentTick,
+    extra:r=>`<span>当日盈亏 <strong>${money(r.pnl,true)}</strong></span>`
+  })
+}
+function hero() {
+  const v=S.view
+  const flow=v.todayMarked?v.current.pnl:null
+  const num=fmt(v.total).split('.')
+  const estimated=v.current.estimated
+  return `<section class="card hero">
+  <div class="hero-top"><div class="total-label">总资产（元）${iconBtn('hide',S.hidden?'显示金额':'隐藏金额',S.hidden?'blind':'eye') }${estimated?tag('含估算','pale'):''}</div>
+    ${segment('metric',[['growth','收益率'],['value','总资产'],['profit','盈亏']],S.metric,'mode')}</div>
+  <div class="big-value">${sensitive(`${num[0]}<small>.${num[1]}</small>`)}</div>
+  <div class="hero-stats">
+    ${amountStat(estimated?'今日预估盈亏':'今日盈亏',money(flow,true),trend(flow))}
+    ${amountStat('累计盈亏',money(v.profit,true),trend(v.profit))}
+    ${amountStat('累计收益率',pct(v.rate,true),trend(v.rate))}
+    ${amountStat('净投入',money(v.capital))}
+  </div>
+  <div class="chart-main" id="primary-chart">${performanceChart()}</div>
+  <div class="chart-strip">
+    <button type="button" class="legend" ${act('method')}>${S.metric==='value'?'<i></i>总资产 <i class="dash"></i>净投入':S.metric==='profit'?'<i></i>累计盈亏':'<i></i>时间加权收益率'}${icon('info',14)}</button>
+    ${ranges('range',S.range)}
+  </div></section>`
+}
+function allocation() {
+  const {groups,theta,triggered}=S.view
+  const text=triggered.length?triggered.length+' 类超限':'阈值内'
+  return `<section class="card allocation">
+    <div class="alloc-title"><h2>资产配置</h2><button type="button" class="status-pill ${triggered.length?'amber':''}" ${act('rebalance')}>${icon(triggered.length?'alert':'check',14)}${S.view.total?text:'未建仓'}</button>${iconBtn('targets','调整目标与阈值','adjust')}</div>
+    <div class="alloc-body">
+      <div class="ring-box">${ring(groups)}<button type="button" class="donut-center" ${act('threshold')}><strong>${pct(theta)}</strong><span>总偏离度 ${icon('info',12)}</span></button></div>
+      <div class="alloc-table">
+        <div class="alloc-row alloc-header"><span>资产类别</span><span>当前占比</span><span>目标</span><span title="实际占比减去目标占比">偏差</span></div>
+        ${groups.map((g,i)=>`<button type="button" class="alloc-row ${g.triggered?'flag':''}" ${act('group',g.id)}>
+          <span><i class="legend-dot" style="background:${groupColor(i)}"></i>${esc(g.name)}</span><b>${pct(g.ratio)}</b><span>${fmt(g.target*100,2,0)}%</span><span>${S.view.total?pct(g.diff,true):'—'}</span></button>`).join('')}
+      </div>
+    </div>
+  </section>`
+}
+function trendData(a) {
+  let perf=1
+  const rows=(S.market[a.key]?.points??[]).slice(-30)
+  const points=rows.map(p=>a.kind==='money'?perf*=1+(p.i??0)/10000:p.p)
+  if(a.quote) points.push(a.price)
+  return points
+}
+export function assetRow(a) {
+  const warning=S.issues[a.key]
+  const stale=!a.markDate || a.pending || days(a.markDate,today())>5
+  const group=S.book.groups.find(g=>g.id===a.group)
+  const info=a.pending?'待补价':a.quote?a.source+' '+a.quote.t:a.kind==='money'?'万份 '+fmt(a.rate,4)+' · '+short(a.lastIncome):a.source+' '+short(a.markDate)
+  const day=a.markDate===today() || a.pnl!==0?a.pnl:null
+  return `<div class="holding tr" role="button" tabindex="0" ${act('asset',a.id)} aria-label="查看 ${esc(a.name)}">
+    <div class="asset-name">${portfolioSymbol(S.book,a.group)}<div><b>${esc(a.name)}</b><small>${esc(code(a))}<i></i>${esc(group.name)}${exchange(a)?'<i></i>场内':''}</small></div></div>
+    <div class="quote-cell"><b>${price(a.price)}</b><small class="${warning||stale?'warning':''}">${esc(info)}</small></div>
+    <div class="spark-cell">${spark(trendData(a))}</div>
+    <div class="quantity"><b>${a.pending?'—':qty(a.qty)}</b><small>${unit(a)}</small></div>
+    <div class="valuation"><b>${money(a.value)}</b><small>${pct(S.view.total?a.value/S.view.total:null)}</small></div>
+    <div class="daily"><b class="${trend(day)}">${money(day,true)}</b><small class="${trend(a.change)}">${a.kind==='money'?'万份计息':pct(a.change,true)}</small></div>
+    <div class="profit"><b class="${trend(a.profit)}">${money(a.profit,true)}</b><small class="${trend(a.profit)}">${pct(a.basis>0?a.profit/a.basis:null,true)}</small></div>
+    <div class="open-row">${icon('right',16)}</div></div>`
+}
+function holdings() {
+  const {book,view:v,group}=S
+  const items=v.assets.filter(a=>!group||a.group===group)
+  const pending=book.assets.filter(a=>a.inferred||a.pending).length
+  const notices=v.assets.filter(a=>a.notifications.length)
+  const showCash=(!group||group===book.cashGroup) && v.cash>0
+  const selected=book.groups.find(g=>g.id===group)
+  return `<section class="card holdings" id="holdings">
+    <div class="section-heading"><h2>我的持仓<span class="count">${items.length}</span></h2>
+      ${selected?btn('group',esc(selected.name)+' '+icon('close',13),'chip','',group):''}
+      <div class="actions">
+        ${pending?btn('calibrate','核对份额','quiet amber-text','edit'):''}
+        ${btn('find','添加标的','small-outline','plus')}
+      </div>
+    </div>
+    ${notices.length?note(`${esc(notices.map(a=>a.name).join('、'))} 有未核对的分红或折算，点击持仓查看详情。`,'warn'):''}
+    ${items.length?`<div class="tr table-header"><span>标的名称</span><span>价格 / 净值</span><span class="spark-cell">近 30 期走势</span><span class="quantity">持有份额</span><span>持有市值</span><span>今日盈亏</span><span class="profit">累计盈亏</span><span class="open-row"></span></div>
+      <div class="mobile-header"><span>持仓标的</span><span>持有市值</span><span>今日盈亏</span></div>
+      ${items.map(assetRow).join('')}`:empty(selected?'这个类别还没有标的':'还没有持仓，添加基金、股票或其他资产',btn('find','搜索并添加','link','search'))}
+    ${showCash?`<button type="button" class="available" ${act('record','withdraw')}>${icon('cash')} 可用余额 <b>${money(v.cash)} 元</b><span>已计入${esc(book.groups.find(g=>g.id===book.cashGroup).name)}占比</span>${icon('right',15)}</button>`:''}
+    <div class="card-foot"><span>净值和估算可能有延迟，实际以交易平台为准</span>${btn('sources','行情详情','link')}</div>
+  </section>`
+}
+export function dashboard() {
+  const due=sum(S.book.plans.filter(p=>p.active).map(p=>schedule(S.book,p).due.length))
+  const top=topbar(S.book.name,btn('rebalance','智能调仓','outline','swap')+
+    btn('record','记一笔','primary desktop','plus'),syncLabel())
+  return `${top}
+    ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
+    <div class="dashboard-grid">${hero()}${allocation()}</div>
+    ${holdings()}`
+}
+
+export function welcome() {
+  if(S.damaged)return `<section class="card welcome"><h1>账本暂时无法读取</h1>${note(esc(S.reason||'已保留原文件。可在电脑上恢复历史版本或导入备份。'),'warn')}
+    ${S.local?btn('previous','从历史版本恢复','primary','clock')+btn('restore','导入备份','outline','upload'):''}</section>`
+  return `<section class="card welcome">
+    <div class="welcome-mark"><img width="52" height="52" src="./icon.svg" alt=""></div>
+    <h1>开始记录你的组合</h1>
+    <p>设定目标，添加持仓。每次打开时，四时会自动补齐净值与组合走势。</p>
+    <div class="actions">${btn('new','创建组合','primary','plus') }${S.local?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
+    ${btn('restore','已有四时备份？导入账本','link')}
+    <div class="welcome-foot">${icon('shield',16)} 账本保存在本机，无需注册</div>
+  </section>`
+}
