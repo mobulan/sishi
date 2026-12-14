@@ -18,7 +18,7 @@ import (
 	"sishi/internal/workbook"
 )
 
-//go:embed web
+//go:embed web/*.mjs web/core/*.mjs web/*.css web/index.html web/icon.svg
 var bundled embed.FS
 
 type app struct {
