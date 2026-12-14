@@ -70,10 +70,12 @@ func (s *sharing) closeLocked() {
 	s.ip = ""
 }
 func (s *sharing) close() { s.Lock(); defer s.Unlock(); s.closeLocked() }
-func (a *app) openShare(ip string) error {
-	s := &a.share
+func (s *sharing) active() bool {
 	s.Lock()
 	defer s.Unlock()
+	return s.srv != nil && time.Now().Before(s.until)
+}
+func (a *app) openShare(ip string) error {
 	if !slices.Contains(ips(), ip) {
 		return errors.New("未找到可用的局域网地址，请检查 Wi-Fi")
 	}
@@ -81,6 +83,15 @@ func (a *app) openShare(ip string) error {
 	if e != nil {
 		return errors.New("局域网监听失败，请检查网络或更换网卡")
 	}
+	return a.servePhone(ip, ln, 2*time.Hour)
+}
+
+// The listener is already bound to a single selected interface. Tests can
+// exercise the same lifecycle on loopback without exposing a user's network.
+func (a *app) servePhone(ip string, ln net.Listener, ttl time.Duration) error {
+	s := &a.share
+	s.Lock()
+	defer s.Unlock()
 	secret := rand.Text() + rand.Text()
 	link := "http://" + ln.Addr().String() + "/#pair=" + secret
 	png, e := qrcode.Encode(link, qrcode.Medium, 300)
@@ -89,7 +100,7 @@ func (a *app) openShare(ip string) error {
 		return e
 	}
 	s.closeLocked()
-	s.until = time.Now().Add(2 * time.Hour)
+	s.until = time.Now().Add(ttl)
 	srv := server(a.handler(ln.Addr().String(), secret, s.until))
 	s.ip = ip
 	s.link = link

@@ -113,7 +113,7 @@ func run() error {
 		case <-sig:
 		case <-a.stop:
 		case <-ticker.C:
-			if *headless || time.Now().Unix()-a.last.Load() < 1800 {
+			if *headless || a.share.active() || time.Now().Unix()-a.last.Load() < 1800 {
 				continue
 			}
 		}
