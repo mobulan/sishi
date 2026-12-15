@@ -179,21 +179,57 @@ async function previous() {
   <div class="menu">${names.map(s=>menuEntry('preview-backup','clock',
    s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'　'+s.slice(9,11)+':'+s.slice(11,13)+':'+s.slice(13,15),'',s)).join('') || empty('暂无历史版本')}</div>`)
 }
-function pickFile(excel=false) {
-  const file=document.createElement('input');file.type='file';file.accept=excel?'.xlsx,.xlsm':'.json'
-  file.onchange=async()=>{
-    const f=file.files[0];if(!f)return
-    try{
-      if(f.size>(excel?12:80)*1024**2)throw new Error('文件过大，请检查导入文件')
-      openModal('读取文件',empty(excel?'正在核对历史记录并查询期初净值…':'正在检查备份…'))
-      const token=S.dialog
-      const data=excel?{book:await api('workbook',f)}:JSON.parse(await f.text())
-      if(token!==S.dialog)return
-      if(!excel&&data.format!=='sishi-1')throw new Error('请选择由四时导出的完整 JSON 备份')
-      await previewImport(data,excel?'从工作簿迁移':'导入备份')
-    }catch(e){showError(e)}
+async function importFile(f,excel=false) {
+  if(!f)return
+  if(f.size>(excel?12:80)*1024**2)throw new Error('文件过大，请检查导入文件')
+  const token=S.dialog
+  let data
+  if(excel) {
+    openModal('读取文件',empty('正在核对历史记录并查询期初净值…'))
+    const loading=S.dialog
+    data={book:await api('workbook',f)}
+    if(loading!==S.dialog)return
+  } else {
+    try{data=JSON.parse(await f.text())}
+    catch{throw new Error('备份文件格式无效，请选择由四时导出的 JSON 备份')}
+    if(token!==S.dialog)return
+    if(data?.format!=='sishi-1')throw new Error('请选择由四时导出的完整 JSON 备份')
   }
-  file.click()
+  await previewImport(data,excel?'从工作簿迁移':'导入备份')
+}
+function pickFile(excel=false) {
+  const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
+  const standalone=window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone===true
+  const accept=excel?'.xlsx,.xlsm':ios?'':'.json,application/json,text/plain'
+  openModal(excel?'从 Excel 迁移':'导入四时备份',`${!excel && standalone && !S.book?note('iPhone 主屏幕应用与 Safari 浏览器的数据相互独立，在此导入一次后即可离线长期使用。'):''}
+    ${note(excel?'仅读取工作簿中的数值与历史快照，不运行宏，不修改原文件。':'请选择由四时「设置 → 导出完整备份」生成的 JSON 文件。导入前可先预览确认。')}
+    <label class="btn primary wide-action file-pick">${icon('upload')}${excel?'选择 Excel 工作簿（.xlsm / .xlsx）':'选择四时备份文件（.json）'}<input type="file" id="import-file" ${accept?`accept="${accept}"`:''}></label>
+    ${excel?'':`<details class="paste-import"><summary>无法选择文件？粘贴备份 JSON 内容</summary>
+      <div class="stack tight">
+        <textarea name="raw" rows="5" placeholder="将四时备份 JSON 文件的完整内容粘贴到这里…"></textarea>
+        ${btn('import-paste','读取粘贴内容','outline wide-action','upload')}
+      </div></details>`}`,
+  {size:'small',back:S.book?settings:undefined,mount(form){
+    const input=$('#import-file',form)
+    input.addEventListener('change',async()=>{
+      const f=input.files?.[0]
+      if(!f)return
+      try{await importFile(f,excel)}
+      catch(e){showError(e)}
+      finally{if(input.isConnected)input.value=''}
+    })
+    form.addEventListener('click',async e=>{
+      if(!e.target.closest('[data-act="import-paste"]'))return
+      const text=$('textarea[name=raw]',form)?.value.trim()||''
+      if(!text)return showError(new Error('请先粘贴完整的 JSON 备份内容'))
+      try {
+        let data
+        try{data=JSON.parse(text)}catch{throw new Error('粘贴的内容不是有效的 JSON，请确认已复制完整文件')}
+        if(data?.format!=='sishi-1')throw new Error('请粘贴由四时导出的完整 JSON 备份')
+        await previewImport(data,'导入备份')
+      }catch(err){showError(err)}
+    })
+  }})
 }
 async function previewImport(data,title) {
   const b=validate(data.book), market={}

@@ -75,11 +75,25 @@ export const localTime=()=>new Date(Date.now()+28800000).toISOString().slice(11,
 export const amountStat=(label,v,c='')=>`<div class="stat"><span>${label}</span><strong class="${c}">${v}</strong></div>`
 export const portfolioSymbol=(book,id)=>`<span class="symbol s${book.groups.findIndex(g=>g.id===id)%4}">${icon(['gold','cash','equity','bond'].includes(id)?id:'dot',21)}</span>`
 export function download(filename,contents,type='application/json') {
-  const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([contents],{type}))
-  link.download=filename
-  document.body.append(link);link.click();link.remove()
-  setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+  const blob=new Blob([contents],{type})
+  const fallback=()=>{
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(blob)
+    link.download=filename
+    document.body.append(link);link.click();link.remove()
+    setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+  }
+  const standalone=window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone===true
+  if(standalone && typeof File==='function' && navigator.canShare) {
+    try {
+      const file=new File([blob],filename,{type})
+      if(navigator.canShare({files:[file]})) {
+        navigator.share({files:[file],title:filename}).catch(err=>{if(err?.name!=='AbortError')fallback()})
+        return
+      }
+    }catch{/* Fallback to standard download link. */}
+  }
+  fallback()
 }
 export function csvFile(name,rows) {
   const csv=rows.map(row=>row.map(x=>{

@@ -27,7 +27,12 @@ const key='sishi-'+createHash('sha256').update(html+JSON.stringify(manifest)).di
 const worker=`const version='${key}';
 self.addEventListener('install',e=>e.waitUntil(caches.open(version).then(c=>c.addAll(['./','./index.html','./icon.svg','./app.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png','./maskable.png'])).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('sishi-')&&k!==version).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
+self.addEventListener('fetch',e=>{
+ if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
+ if(e.request.mode==='navigate'){
+  e.respondWith(fetch(e.request).then(res=>{if(res.ok){const copy=res.clone();caches.open(version).then(c=>c.put('./index.html',copy))}return res}).catch(()=>caches.open(version).then(c=>c.match('./index.html')||c.match('./'))));
+  return;
+ }
  e.respondWith(caches.open(version).then(c=>c.match(e.request)).then(hit=>hit||fetch(e.request)));
 });`
 const pwa=html.replace('</head>','<link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"></head>').replace('</body>',`<script>if('serviceWorker' in navigator && location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});</script></body>`)
