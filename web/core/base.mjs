@@ -66,6 +66,7 @@ export const dayOf = (plan, n) => plan.cycle==='monthly' ? monthShift(plan.start
 // Always derive from the original day, so Jan 31 -> Feb 28 -> Mar 31.
 export function schedule(book, plan, asOf = today()) {
   const done = new Set(book.events.filter(e=>e.plan===plan.id).map(e=>e.period))
+  for(const o of book.pendingBuys||[])if(o.plan===plan.id)done.add(o.period)
   const due = []
   let next = plan.start
   for(let n=0; next<=asOf && n<50000; next=dayOf(plan,++n)) {

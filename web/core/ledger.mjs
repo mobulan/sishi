@@ -188,7 +188,7 @@ function agenda(book, state, market, end) {
 export function unitsBefore(book,market,assetId,d,editingID){
   if(!d || d<book.base)return 0
   const index=editingID?book.events.findIndex(e=>e.id===editingID):Infinity
-  const snapshot={...book,draft:undefined,
+  const snapshot={...book,draft:undefined,pendingBuys:undefined,
     events:book.events.filter((e,i)=>e.id!==editingID&&(e.d<d||e.d===d&&i<index)),
     prices:book.prices.filter(p=>p.d<=d)}
   return replay(snapshot,market,{},d).assets.find(x=>x.id===assetId)?.qty??0

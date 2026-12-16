@@ -74,7 +74,7 @@ function assetForm(item,existing=null,back,warning='') {
   const original=series?.points.findLast(p=>p.d<=book.base)
   const isMoney=a.kind==='money'
   const canOpen=!book.archive.length
-  const allowRemove=existing&&!a.qty&&!a.basis&&!a.opening && !book.events.some(e=>e.asset===a.id) && !book.plans.some(p=>p.asset===a.id) && !book.draft?.events.some(e=>e.asset===a.id)
+  const allowRemove=existing&&!a.qty&&!a.basis&&!a.opening && !book.events.some(e=>e.asset===a.id) && !book.plans.some(p=>p.asset===a.id) && !book.draft?.events.some(e=>e.asset===a.id) && !book.pendingBuys?.some(e=>e.asset===a.id)
   const value=isMoney?1:(a.price||original?.p||(!existing && book.base===today()?last?.p:0)||'')
   const first=canOpen&&!existing
   const fromOld=existing && a.inferred

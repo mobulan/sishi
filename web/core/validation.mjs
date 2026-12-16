@@ -52,18 +52,34 @@ export function validate(book, end = today()) {
   }
   check(!last || last===book.base,'期初日期与历史末行不一致')
   const periods=new Set()
+  const orders=book.pendingBuys===undefined?[]:book.pendingBuys
+  const orderIDs=ids(orders,5000,'买入待办')
+  const eligible=new Set(book.assets.filter(a=>a.kind==='fund'&&!a.pending).map(a=>a.id))
+  const rules=['exact','before','after']
+  for(const o of orders){
+    check(!eventIDs.has(o.id)&&eligible.has(o.asset)&&!o.batch&&o.type==='buy'&&
+      isDate(o.d)&&o.d>=book.base&&(!last||o.d>last)&&(o.navRule==='exact'||o.d<=today())&&rules.includes(o.navRule)&&
+      amount(o.amount)&&validNum(o.fee,0)&&round(o.fee)===o.fee&&o.fee<o.amount&&
+      typeof o.outside==='boolean'&&o.price==null&&o.qty==null&&
+      (o.note==null||typeof o.note==='string'&&o.note.length<=300),'买入待办的标的、日期或金额无效')
+    if(o.plan!=null||o.period!=null){
+      const key=o.plan+'/'+o.period
+      check(idOK(o.plan)&&isDate(o.period)&&o.period<=o.d&&!periods.has(key),'定投期次已处理或日期无效')
+      periods.add(key)
+    }
+  }
   const staged=book.draft?.events
   if(book.draft!=null){
     const pendingIDs=ids(staged,302,'待核对清单')
     check(isDate(book.draft.created) && book.draft.created<=end && staged.length>0 &&
-      [...pendingIDs].every(id=>!eventIDs.has(id)) &&
-      staged.every(e=>idOK(e.batch) && e.batch===staged[0].batch && !e.plan && !e.outside &&
+      [...pendingIDs].every(id=>!eventIDs.has(id)&&!orderIDs.has(id)) &&
+      staged.every(e=>(e.navRule==null||e.type==='buy'&&eligible.has(e.asset)&&rules.includes(e.navRule))&&idOK(e.batch) && e.batch===staged[0].batch && !e.plan && !e.outside &&
         ['deposit','withdraw','buy','sell'].includes(e.type) && (e.type==='buy'||e.type==='sell'?assets.has(e.asset):!e.asset)),
       '待核对清单无效或已经记账')
   }
   for(const e of staged?[...book.events,...staged]:book.events) {
     check(e.batch==null || idOK(e.batch),'调仓批次编号无效')
-    check(isDate(e.d) && e.d>=book.base && (!last || e.d>last || !eventIDs.has(e.id)) && e.d<=end,
+    check(isDate(e.d) && e.d>=book.base && (!last || e.d>last || !eventIDs.has(e.id)) && (e.d<=end||(!eventIDs.has(e.id)&&e.navRule==='exact')),
       '流水日期必须在期初'+(last?'之后':'当天或以后')+'且不晚于今天')
     check(Object.hasOwn(actions,e.type) && (e.note==null || typeof e.note==='string' && e.note.length<=300),'流水类型或备注无效')
     check(e.outside==null || typeof e.outside==='boolean','资金来源无效')

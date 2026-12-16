@@ -4,14 +4,21 @@ import {replay,settlement} from './core/ledger.mjs'
 import {propose,buyFromAmount,stageDraft,confirmLegs} from './core/strategy.mjs'
 import {esc,$,all,act,btn,icon,segment,num,select,dateField,amountStat,money,price,qty,pct,fmt,note,empty,tag,csvFile,groupColor} from './ui.mjs'
 import {assetBy} from './transactions.mjs'
+import {fundBuy,ruleAt,pricedBuy} from './core/orders.mjs'
+import {statusOf,orderDetail,orderPreview,navSelect,datePricing} from './orders.mjs'
+
+const autoLeg=e=>e.type==='buy'&&fundBuy(assetBy(e.asset))
+const legStatus=e=>statusOf(e,assetBy(e.asset))
 
 function plainSheet(p) {
   const rows=p.events.map(e=>{
     const a=e.asset?assetBy(e.asset):null
     const order=a?(e.type==='buy'&&!exchange(a)?fmt(e.amount)+' 元':fmt(e.qty,6,0)+' '+unit(a)):fmt(e.amount)+' 元'
-    return [actions[e.type],a?.name||'可用余额',a?.key.slice(-6)||'',order,e.price||'',settlement(e)]
+    const s=p.created&&autoLeg(e)?legStatus(e):null
+    return [actions[e.type],a?.name||'可用余额',a?.key.slice(-6)||'',order,
+      s?s.price||'':e.price||'',settlement(e),s?s.navDate||'':e.d,s?s.qty||'':e.qty||'',s?s.ready?'正式净值':s.reason:'参考值']
   })
-  return [['操作','标的','代码','委托','参考价','预计余额变动（元）'],...rows]
+  return [['操作','标的','代码','委托','单价','预计余额变动（元）','计价日期','股数或份额','价格状态'],...rows]
 }
 function draftRows(p) {
   return p.events.map(e=>{
@@ -92,7 +99,7 @@ function rebalance(state={direction:S.view.triggered.length?'full':'in',amount:'
         if(target?.dataset.act==='direction')rebalance({...state,direction:target.dataset.id})
         if(target?.dataset.act==='draft-csv' && plan)csvFile('四时调仓清单',plainSheet(plan))
         if(target?.dataset.act==='draft-save' && plan) {
-          const keep=()=>save(stageDraft(S.book,plan,true),'已保存到概览，持仓和本金不变')
+          const keep=()=>stage(plan,state)
           if(S.book.draft)confirmBox('替换待核对清单？','上一份清单尚有 '+S.book.draft.events.length+' 笔未确认。替换仅清除这些待办，不影响已入账的记录。','替换清单',keep,true,()=>rebalance(state))
           else keep().catch(showError)
         }
@@ -101,11 +108,52 @@ function rebalance(state={direction:S.view.triggered.length?'full':'in',amount:'
     },submit:()=>{if(plan)review(plan,state)}})
 }
 
-function review(plan,state) {
+async function stage(plan,state){
+  const buys=plan.events.filter(autoLeg)
+  const store=updated=>save(stageDraft(S.book,updated,true),'已保存到概览，持仓和本金不变')
+  if(!buys.length)return store(plan)
+  openModal('保存调仓待办',`<div class="panel split"><b>${buys.length} 笔场外买入</b>
+      <b>${money(buys.reduce((sum,e)=>sum+e.amount,0))} 元</b></div>
+    ${dateField('d','买入日期',today(),nextDay(S.book))}
+    ${navSelect(ruleAt(Date.now()))}
+    ${note('正式净值公布后，四时会按每只基金的净值换算份额。可在清单中逐笔修改日期和手续费，存取与其他交易仍按回单核对。')}`,{
+    ok:'保存待办',back:()=>rebalance(state),
+    mount(form){
+      form.onchange=()=>datePricing(form.elements)
+      datePricing(form.elements)
+    },
+    submit:fd=>store({...plan,created:today(),events:plan.events.map(e=>autoLeg(e)?
+      {...e,d:fd.get('d'),navRule:fd.get('navRule')}:e)})
+  })
+}
+
+function fundRow(e,i,title){
+  const s=legStatus(e)
+  return `<div class="panel stack tight order-leg" data-leg="${i}" data-order="${esc(e.id)}">
+    <label class="checkline leg-title"><input type="checkbox" name="include" ${s.ready?'checked':'disabled'}>
+      ${tag('买入','pale')}<b>${title}</b></label>
+    <div class="order-preview" aria-live="polite">${orderPreview(s,e.navRule||'exact')}</div>
+    <div class="split"><span class="hint">扣款 ${money(e.amount)} 元 · 费用 ${money(e.fee||0)} 元</span>
+      ${btn('review-buy','查看详情','outline','right',e.id)}</div></div>`
+}
+// Preserve any partially reconciled exchange trades while inspecting a fund.
+function remember(form,plan){
+  const rows=new Map()
+  for(const row of all('[data-leg]',form)){
+    const controls=all('input',row)
+    rows.set(plan.events[+row.dataset.leg].id,controls.map(el=>el.type==='checkbox'?el.checked:el.value))
+  }
+  return {rows,day:form.elements.day.value,separate:form.elements.separate.checked,top:$('.modal-body',form).scrollTop}
+}
+
+function review(plan,state,previous) {
   const stored=!!plan.created
+  const hasBuys=stored&&plan.events.some(autoLeg)
+  const onlyBuys=hasBuys&&plan.events.every(autoLeg)
   const fields=plan.events.map((e,i)=>{
     const a=assetBy(e.asset), buy=e.type==='buy',fund=a&&buy&&!exchange(a)
     const title=a?esc(a.name):'可用余额'
+    if(stored&&autoLeg(e))return fundRow(e,i,title)
     return `<div class="panel stack tight" data-leg="${i}">
       <label class="checkline leg-title"><input type="checkbox" name="include" checked>
         ${tag(actions[e.type],buy||e.type==='deposit'?'pale':'sun')}<b>${title}</b></label>
@@ -122,10 +170,11 @@ function review(plan,state) {
       </fieldset>
     </div>`
   }).join('')
-  openModal('核对实际成交',`${note((stored?'清单保存于 '+plan.created+'，价格仍为当时的参考值。':'')+'只勾选已完成的操作，未勾选的将保留在概览待办中。请按实际回单核对，四时不会下单。','warn')}
-    <div class="split"><label class="checkline"><input type="checkbox" name="separate">分别填写日期</label>
+  openModal('核对实际成交',`${note((stored?'清单保存于 '+plan.created+'。':'')+(hasBuys?'场外买入自动匹配正式净值，点详情可改日期、费用或单笔确认。'+(onlyBuys?'':'其他价格仅供参考。'):'请按实际回单核对价格和份额。')+'只勾选已完成的操作，其余留在待办中。',hasBuys?'':'warn')}
+    <div class="split"><label class="checkline" ${onlyBuys?'hidden':''}><input type="checkbox" name="separate">分别填写日期</label>
     ${stored?btn('draft-csv','导出清单','link','download'):''}</div>
-    <div id="common-date">${dateField('day','统一确认日期',today(),nextDay(S.book))}</div>
+    <div id="common-date">${dateField('day',hasBuys?'其他操作确认日期':'统一确认日期',stored&&plan.created>=nextDay(S.book)?plan.created:today(),nextDay(S.book))}</div>
+    ${hasBuys?`<div class="split"><span class="hint" id="buy-progress"></span>${btn('order-refresh','刷新净值','link','refresh')}</div>`:''}
     ${fields}
     <div class="panel fields" id="final-balances"></div>
     <label class="checkline"><input type="checkbox" name="checked" required>所选存取与交易已在平台完成，我已核对成交信息</label>`,
@@ -133,11 +182,30 @@ function review(plan,state) {
       footer:stored?btn('drop-draft','清除待办','link danger-text','trash'):'',
       mount(form){
         const legs=all('[data-leg]',form)
+        if(previous){
+          form.elements.day.value=previous.day
+          form.elements.separate.checked=previous.separate
+          for(const row of legs){
+            const values=previous.rows.get(plan.events[+row.dataset.leg].id)
+            if(!values)continue
+            all('input',row).forEach((el,i)=>{
+              if(el.type==='checkbox')el.checked=!el.disabled&&values[i]
+              else el.value=values[i]
+            })
+          }
+          $('.modal-body',form).scrollTop=previous.top
+        }
         const update=e=>{
+          if(hasBuys){
+            const rows=legs.filter(row=>row.dataset.order)
+            const ready=rows.filter(row=>!$('[name=include]',row).disabled).length
+            $('#buy-progress',form).textContent='场外买入 · '+ready+' / '+rows.length+' 笔已匹配净值'
+          }
           const separate=form.elements.separate.checked
-          $('#common-date',form).hidden=separate
-          form.elements.day.disabled=separate
+          $('#common-date',form).hidden=separate||onlyBuys
+          form.elements.day.disabled=separate||onlyBuys
           for(const row of legs) {
+            if(row.dataset.order)continue
             const include=$('[name=include]',row).checked
             const fields=$('fieldset',row)
             fields.hidden=fields.disabled=!include
@@ -156,6 +224,11 @@ function review(plan,state) {
           const items=readLegs(form,plan)
           const output=$('#final-balances',form)
           const submit=$('#submit',form)
+          if(!items.length){
+            output.innerHTML='<span class="full hint">勾选已完成的操作后，可预览余额和本金。</span>'
+            submit.textContent='确认记账';submit.disabled=true
+            return
+          }
           submit.textContent=items.length===legs.length?'整批记账':'确认 '+items.length+' 笔'
           try{
             const result=replay(confirmLegs(S.book,plan,items),S.market,S.quotes)
@@ -163,8 +236,26 @@ function review(plan,state) {
             submit.disabled=false
           }catch(err){output.innerHTML=`<div class="full warning">${esc(err.message)}</div>`;submit.disabled=true}
         }
+        if(hasBuys)S.dialog.onMarket=()=>{
+          for(const row of legs.filter(r=>r.dataset.order)){
+            const tx=plan.events[+row.dataset.leg]
+            const status=legStatus(tx),box=$('[name=include]',row)
+            box.disabled=!status.ready
+            if(!status.ready)box.checked=false
+            const output=$('.order-preview',row)
+            const was=output.textContent
+            output.innerHTML=orderPreview(status,tx.navRule||'exact')
+            if(output.textContent!==was)form.elements.checked.checked=false
+          }
+          update()
+        }
         form.addEventListener('input',update)
         form.addEventListener('click',e=>{
+          const detail=e.target.closest('[data-act="review-buy"]')
+          if(detail){
+            const saved=remember(form,plan)
+            return orderDetail(detail.dataset.id,()=>review(S.book.draft,state,saved))
+          }
           if(e.target.closest('[data-act="draft-csv"]'))csvFile('四时调仓清单',plainSheet(plan))
         })
         update()
@@ -177,6 +268,10 @@ function review(plan,state) {
 }
 function readLegs(form,plan) {
   return all('[data-leg]',form).filter(row=>$('[name=include]',row).checked).map(row=>{
+    if(row.dataset.order){
+      const e=plan.events[+row.dataset.leg]
+      return pricedBuy(e,legStatus(e))
+    }
     const d=form.elements.separate.checked?$('[name=confirmed]',row).value:form.elements.day.value
     const tx={...plan.events[+row.dataset.leg],d}
     for(const input of all('input[type=number]',row))tx[input.name]=Number(input.value)

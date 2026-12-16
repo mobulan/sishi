@@ -1,4 +1,4 @@
-import {S,enterPage,setActions,after,load,refresh,closeModal,modal,showError} from './state.mjs'
+import {S,enterPage,setActions,after,load,refresh,refreshWaiting,closeModal,modal,showError} from './state.mjs'
 import {$,esc,icon,btn,note} from './ui.mjs'
 import {header,navigation,welcome,dashboard,bindAllocation,selectGroup} from './dashboard.mjs'
 import './settings.mjs'
@@ -59,12 +59,16 @@ async function start() {
     if(document.hidden||S.writing||!$('#app'))return
     try {
       await load()
-      if(!S.book||modal().open)return
+      if(!S.book)return
+      if(modal().open){if(S.dialog?.onMarket)await refreshWaiting();return}
       const next=today(),time=new Date(Date.now()+28800000)
       const open=time.getUTCDay()>0&&time.getUTCDay()<6&&time.getUTCHours()>=9&&time.getUTCHours()<=16
       ticks++
       if(previous!==next||ticks%40===0){previous=next;await refresh(false)}
-      else if(open&&ticks%2===0)await refresh(false,false,true)
+      else {
+        await refreshWaiting()
+        if(open&&ticks%2===0)await refresh(false,false,true)
+      }
     }catch(err){if(!S.disconnected){S.disconnected=true;showError(err)}}
   }
   setInterval(check,30000)

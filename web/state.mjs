@@ -2,6 +2,7 @@ import {api,portable} from './api.mjs'
 import {replay} from './core/ledger.mjs'
 import {today, isCode, validNum} from './core/base.mjs'
 import {needsFallback,mergeQuote,compatible} from './core/quotes.mjs'
+import {pendingKeys} from './core/orders.mjs'
 import {validateSeries} from './core/validation.mjs'
 import {localTime, $, esc, btn, iconBtn, syncDates} from './ui.mjs'
 import {mountCharts} from './charts.mjs'
@@ -18,7 +19,7 @@ export const S={
 export const modal=()=>$('#dialog')
 export const copyBook=()=>structuredClone(S.book)
 export const recalc=()=>{S.view=S.book?replay(S.book,S.market,S.quotes):null}
-export const after=()=>{S.render();mountCharts()}
+export const after=()=>{S.render();mountCharts();S.dialog?.onMarket?.()}
 export const nextDay=book=>book.archive.length?new Date(Date.parse(book.base)+86400000).toISOString().slice(0,10):book.base
 
 let toastTimer
@@ -174,6 +175,53 @@ async function quoteFallback(assets,force,current,batch) {
     }catch{/* A missing estimate never blocks use of the published NAV. */}
   },3)
 }
+// A pending fund needs a published daily mark even after the exchange closes.
+// Poll only due funds in the foreground. The journal is never written here.
+const lastCheck=new Map()
+export async function refreshWaiting(manual=false) {
+  if(!S.book||S.writing||S.syncing){
+    if(manual)toast('正在更新，请稍候')
+    return
+  }
+  if(S.portable&&navigator.onLine===false){
+    if(manual)toast('当前离线，联网后再检查正式净值')
+    return
+  }
+  const keys=[...pendingKeys(S.book,S.market,today(),manual)].filter(k=>manual||Date.now()-(lastCheck.get(k)||0)>=180000)
+  if(!keys.length){
+    if(manual)toast('暂无需要刷新的到期净值')
+    return
+  }
+  const generation=++S.syncSeq
+  const version=S.version
+  S.syncing=true
+  document.body.classList.add('refreshing')
+  try{
+    const results={}
+    await pool(keys,async key=>{
+      lastCheck.set(key,Date.now())
+      try{
+        const series=await requestSeries(key,'refresh')
+        if(series.kind==='fund')results[key]=series
+      }catch{/* Retain the last verified series and leave the order pending. */}
+    },3)
+    if(generation!==S.syncSeq || version!==S.version || S.writing)return
+    let stale=false
+    for(const key of keys){
+      const s=results[key]
+      if(!s||s.warning){stale=true;continue}
+      S.market[key]=s
+      delete S.issues[key]
+    }
+    recalc();after()
+    const due=pendingKeys(S.book,S.market,today(),true)
+    if(keys.some(k=>!due.has(k)))toast('正式净值已更新，请核对买入份额')
+    else if(manual)toast(stale?'暂时无法更新，已保留上次净值':'尚无对应的正式净值')
+  }catch(err){showError(err)}
+  finally{
+    if(generation===S.syncSeq){S.syncing=false;document.body.classList.remove('refreshing')}
+  }
+}
 export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
   if(!S.book || S.syncing&&!loadCache)return
   const generation=++S.syncSeq
@@ -188,12 +236,16 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
   document.body.classList.add('refreshing')
   const syncPrices=async mode=>{
     const errors={}
+    const waiting=pendingKeys(S.book,S.market)
     await pool(assets,async a=>{
       try {
-        const s=await requestSeries(a.key,mode)
+        const due=mode!=='cache'&&waiting.has(a.key)
+        if(due)lastCheck.set(a.key,Date.now())
+        const s=await requestSeries(a.key,due?'refresh':mode)
         if(!current())return
         if(!compatible(a,s))throw new Error('行情类型不一致，请核对')
         S.market[a.key]=s
+        S.dialog?.onMarket?.()
         if(s.warning)errors[a.key]=s.warning
       } catch(e){errors[a.key]=e.message}
     })
