@@ -9,7 +9,7 @@ process.chdir(fileURLToPath(new URL('..',import.meta.url)))
 const dir='dist/portable'
 await mkdir(dir,{recursive:true})
 await icons(dir)
-const files=['style','forms','pages','compact']
+const files=['style','forms','pages','compact','lab']
 const css=(await Promise.all(files.map(f=>readFile('web/'+f+'.css','utf8')))).join('\n')
 const icon='data:image/svg+xml;base64,'+ (await readFile('web/icon.svg')).toString('base64')
 const js=(await build({entryPoints:['web/app.mjs'],format:'iife',bundle:true,minify:true,write:false,

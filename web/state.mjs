@@ -146,7 +146,7 @@ export async function load(initial=false) {
   if(S.book)void refresh(false,false)
 }
 
-async function pool(items,task,limit=5) {
+export async function pool(items,task,limit=5) {
   let next=0
   await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
     while(next<items.length)await task(items[next++])

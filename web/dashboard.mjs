@@ -199,7 +199,7 @@ export function welcome() {
     <h1>开始记录你的组合</h1>
     <p>设定目标，添加持仓。每次打开时，四时会自动补齐净值与组合走势。</p>
     <div class="actions">${btn('new','创建组合','primary','plus') }${S.local&&!S.portable?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
-    ${btn('restore','已有四时备份？导入账本','link')}
+    <div class="hstack welcome-links">${btn('restore','已有四时备份？导入账本','link')}<a class="btn link" href="#research">${icon('stats',16)}先试组合回测</a></div>
     <div class="welcome-foot">${icon('shield',16)} ${S.portable?'仅存当前浏览器，清理数据前请导出备份':'账本保存在本机，无需注册'}</div>
   </section>`
 }

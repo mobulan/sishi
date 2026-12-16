@@ -2,6 +2,7 @@ import {S,copyBook,setActions,save,openModal,confirmBox,showError,requestSeries,
 import {api} from './api.mjs'
 import {assetFor,categorize,uid,round,today,monthShift,exchange,types,unit,actions} from './core/base.mjs'
 import {esc,$,act,btn,icon,select,input,num,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
+import {bindSearch,searchBox} from './search.mjs'
 import {lineChart} from './charts.mjs'
 
 let found=[], previousQuery=''
@@ -10,39 +11,26 @@ const titleFor=a=>a.kind==='manual'?'手动计价':exchange(a)?sourceLabel(a)+' 
 
 function find(q='') {
   if(!S.book)return
-  openModal('添加标的',`<div class="search-box">${icon('search',20)}<input type="search" maxlength="40" value="${esc(q)}" placeholder="输入基金、ETF 或股票代码 / 名称" aria-label="搜索标的" autofocus></div>
-    <div id="matches"></div><div class="split"><span class="hint">找不到代码或需要自行计价？</span>${btn('custom','手动添加','link','plus')}</div>`,
+  openModal('添加标的',`${searchBox(q)}
+    <div id="matches" aria-live="polite"></div><div class="split"><span class="hint">找不到代码或需要自行计价？</span>${btn('custom','手动添加','link','plus')}</div>`,
     {mount(form){
-      const query=$('[type=search]',form),out=$('#matches',form)
-      let timer,request
-      const search=async()=>{
-        const value=query.value.trim()
-        request?.abort()
-        if(!value){
-          out.innerHTML=note('同一代码可能同时有场外净值和场内成交价。请按所在交易平台选择，股票和场内 ETF 可自定义每手数量。')
-          return
-        }
-        previousQuery=value
-        const controller=new AbortController()
-        request=controller
-        out.innerHTML=empty('正在查询…')
-        try {
-          const items=await api('search?q='+encodeURIComponent(value),undefined,controller.signal)
-          if(query.value.trim()!==value || !out.isConnected)return
+      const query=$('[type=search]',form)
+      bindSearch(query,$('#matches',form),{
+        blank:note('同一代码可能同时有场外净值和场内成交价。请按所在交易平台选择，股票和场内 ETF 可自定义每手数量。'),
+        render(items,value) {
+          previousQuery=value
           found=items
-          out.innerHTML=items.length?`<div class="menu results">${items.map((a,i)=>{
+          return `<div class="menu results">${items.map((a,i)=>{
             const owned=S.book.assets.find(x=>x.key===a.key)
             return `<button type="button" ${act(owned?'asset':'choose',owned?.id??i)}>
               ${portfolioSymbol(S.book,categorize(a,S.book))}
               <span><b>${esc(a.name)}</b><small>${esc(code(a))}　${esc(titleFor(a))}${a.kind==='fund'&&a.category?'　'+esc(a.category):''}</small></span>
               ${tag(owned?'已添加':exchange(a)?'成交价':a.kind==='money'?'万份收益':'单位净值',exchange(a)?'pale':'')}
               ${icon('right',15)}</button>`
-          }).join('')}</div>`:empty('未找到相关标的。可试试六位代码，或检查网络。')
-        }catch(err){if(err.name!=='AbortError')out.innerHTML=empty(err.message)}
-      }
-      query.oninput=()=>{clearTimeout(timer);timer=setTimeout(search,320)}
-      query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);search()}}
-      search()
+          }).join('')}</div>`
+        }
+      })
+      query.focus()
     }})
 }
 function custom() {
