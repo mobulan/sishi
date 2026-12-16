@@ -25,6 +25,8 @@ func TestRequests(t *testing.T) {
 		}
 	}
 	run(handler, host, "/api/book", "local", "", 200)
+	run(handler, host, "/api/series?key=unknown&mode=cache", "local", "", 400)
+	run(handler, host, "/api/series?key=f161725&mode=cache", "local", "", 200)
 	run(handler, host, "/api/book", "", "", 401)
 	run(handler, host, "/api/book", "local", "http://example.org", 403)
 	run(handler, "example.org", "/api/book", "local", "", 403)

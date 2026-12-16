@@ -155,6 +155,7 @@ export async function pool(items,task,limit=5) {
 }
 export async function requestSeries(key,mode='auto') {
   const s=await api('series?key='+key+'&mode='+mode)
+  if(mode==='cache'&&s?.cached===false)throw new Error('暂无缓存')
   validateSeries(s,key)
   return s
 }
