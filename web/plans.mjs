@@ -1,7 +1,7 @@
 import {S,copyBook,openModal,setActions,save,nextDay,confirmBox} from './state.mjs'
 import {uid,today,schedule,cycles,exchange,unit,round} from './core/base.mjs'
 import {btn,iconBtn,icon,tag,code,esc,fmt,money,qty,note,empty,select,dateField,num,portfolioSymbol,amountStat,act} from './ui.mjs'
-import {buyNotice} from './orders.mjs'
+import {orderNotice} from './orders.mjs'
 import {topbar} from './dashboard.mjs'
 import {assetBy,assetOptions,record} from './transactions.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
@@ -60,7 +60,7 @@ function tile(p) {
 export function plans() {
   const items=S.book.plans.map(p=>({p,due:p.active?schedule(S.book,p).due.length:0})).sort((a,b)=>b.due-a.due)
   return `${topbar('定投计划',btn('new-plan','新建计划','primary','plus'))}
-    ${buyNotice('plan')}
+    ${orderNotice('plan')}
     <div class="plan-banner">${icon('calendar',22)}<div><b>${items.filter(x=>x.p.active).length} 个进行中　${items.reduce((s,x)=>s+x.due,0)} 期待确认</b>
     <small>四时只提醒和记账，不会自动下单或扣款。</small></div></div>
     ${items.length?`<div class="plans-grid">${items.map(x=>tile(x.p)).join('')}</div>`:

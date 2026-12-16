@@ -2,8 +2,8 @@ import {S,setActions,copyBook,openModal,closeModal,confirmBox,save,nextDay,after
 import {actions,today,round,uid,exchange,unit,types,sum,units,requireThat as check} from './core/base.mjs'
 import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
-import {fundBuy,stageOrder,pricedBuy,ruleAt} from './core/orders.mjs'
-import {buyNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
+import {navFund,stageOrder,pricedOrder,ruleAt,checkSale,sellable} from './core/orders.mjs'
+import {orderNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
 import {esc,$,all,act,btn,iconBtn,select,field,input,num,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
 import {menuEntry} from './settings.mjs'
@@ -20,6 +20,7 @@ const feeField=e=>num('fee','手续费（元）',e.fee??0,'min="0"')
 const cashField=(label,v)=>num('amount',label,v,'min="0" placeholder="0.00"')
 export function record(type='buy',assetId='',edit=null,plan=null,period='') {
   const locked=!!edit||!!plan
+  const selling=type==='sell'
   if(!type)type=S.view.assets.length?'buy':'deposit'
   if(nextDay(S.book)>today())return openModal('记一笔',note('今天的期末市值已在迁移记录内。明天起可记新交易。如需修正今天的份额，请核对期初。'),{footer:btn('calibrate','核对份额','primary')})
   const asset=assetBy(assetId)||S.view.assets[0],base=edit?.d||period||today()
@@ -71,7 +72,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       }
       function rebuild(initial=false,keep=false) {
         const a=current()
-        const eligible=type==='buy'&&!edit&&fundBuy(a)
+        const eligible=(type==='buy'||selling)&&!edit&&navFund(a)
         const auto=eligible&&method==='auto'
         const entry=$('#buy-entry',form)
         entry.hidden=!eligible
@@ -81,23 +82,23 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         if(!cashOnly) {
           available=existingBalance(a)
           const m=a.kind==='money',x=exchange(a)
-          const q=initial?edit?.qty??'':''
+          const q=keep&&selling?el.qty?.value:initial?edit?.qty??'':''
           const px=initial&&edit?.price?edit.price:priceAt(a)
           const p=num('price',x?'实际成交价（元）':type==='transfer'?'转入日单价（元）':'确认净值（元）',px,'min="0.000001" '+(m?'readonly':''))
           const amount=keep?el.amount?.value:initial?edit?.amount??plan?.amount:''
           const fee=keep?{fee:el.fee?.value}:edit||{}
           let fields=''
-          if(auto)fields=cashField('买入扣款（含费，元）',amount)+feeField(fee)+navSelect(rule)
+          if(auto)fields=(selling?qInput(a,q,true):cashField('买入扣款（含费，元）',amount))+feeField(fee)+navSelect(rule)
           else if(type==='buy')fields=(x?qInput(a,q):cashField('买入扣款（含费，元）',amount))+p+feeField(fee)+
             (x?'':num('qty','确认份额（可修正）',q,'min="0" placeholder="自动换算"'))
-          if(type==='sell')fields=qInput(a,q,true)+p+feeField(edit||{})
+          else if(selling)fields=qInput(a,q,true)+p+feeField(fee)
           if(type==='dividend')fields=cashField('实际到账（元）',amount)
           if(type==='transfer')fields=qInput(a,q)+p+cashField('转入净投入（元）',amount)
           if(type==='adjust')fields=num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
           if(type==='reinvest')fields=num('qty','新增数量（'+unit(a)+'）',q,'min="0"')
           area.innerHTML=`<div class="fields">${fields}</div>`
           manualQty=initial && !!edit
-          datePricing(el)
+          datePricing(el,actions[type]+'日期')
           S.dialog.onMarket=auto?()=>update():undefined
         }
         update()
@@ -110,15 +111,24 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
             rule=d()===today()&&!plan?ruleAt(Date.now()):'before'
             el.navRule.value=rule
           }
-          datePricing(el)
-          const amount=val('amount')
-          const status=statusOf({d:d(),navRule:el.navRule.value,amount:amount||Math.max(1,a.min),fee},a)
-          const ready=!!amount&&status.ready
+          datePricing(el,actions[type]+'日期')
+          if(selling&&(!evt||evt.target===el.d||evt.target===el.navRule)){
+            available=sellable(S.book,S.market,a.id,d())
+          }
+          const amount=val('amount'),count=val('qty')
+          const entered=selling?count:amount
+          const status=statusOf({type,d:d(),navRule:el.navRule.value,amount:amount||Math.max(1,a.min),qty:count||1,fee:entered?fee:0},a)
+          const ready=!!entered&&status.ready
           const submit=$('#submit',form)
-          submit.textContent=ready?'确认买入':'保存待办'
+          submit.textContent=ready?'确认'+actions[type]:'保存待办'
           submit.dataset.nav=ready?[status.navDate,status.price,status.qty].join('/'):''
-          preview.innerHTML=!amount&&status.ready?
+          preview.innerHTML=!entered&&status.ready?
             `<span>${status.navDate} 正式净值</span><strong>${price(status.price)}</strong>`:orderPreview(status,el.navRule.value)
+          if(selling){
+            help.textContent=(S.hidden?'':'可卖 '+fmt(available,6,0)+' 份（已扣除其他待办）。')+
+              (ready?'净到账已扣除手续费，确认后按净值日记账。':'正式净值公布后自动算到账金额，确认前不扣份额。')
+            return
+          }
           help.textContent=(ready?'确认后按净值日入账，新份额只参与之后的涨跌。':'正式净值公布后自动算份额，待你确认才记账。')+
             '手续费默认 0 元，有费用请按回单填写。'+(el.outside.value==='no'&&!S.hidden?' 可用余额 '+fmt(S.view.cash)+' 元。':'')
           return
@@ -184,13 +194,15 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       for(const prop of ['qty','price','amount','fee'])if(fd.has(prop))event[prop]=+fd.get(prop)
       if(fd.has('navRule')){
         event.navRule=fd.get('navRule')
-        checkDebit(event,a)
+        if(selling)checkSale(b,S.market,event)
+        else checkDebit(event,a)
         const status=statusOf(event,a)
+        if(selling&&status.navDate&&!status.ready)throw new Error(status.reason)
         const shown=$('#submit',form).dataset.nav
         const confirmed=status.ready&&shown===[status.navDate,status.price,status.qty].join('/')
-        if(!confirmed)return save(stageOrder(b,event),'已保存买入待办，等待确认')
-        b.events.push(pricedBuy(event,status))
-        return save(b,'买入已确认，按 '+status.navDate+' 的净值入账')
+        if(!confirmed)return save(stageOrder(b,event),'已保存'+actions[type]+'待办，等待确认')
+        b.events.push(pricedOrder(event,status))
+        return save(b,actions[type]+'已确认，按 '+status.navDate+' 的净值入账')
       }
       if(type==='buy'&&exchange(a))event.amount=round(round(event.qty*event.price)+event.fee)
       if(edit)b.events[b.events.findIndex(x=>x.id===edit.id)]=event
@@ -276,7 +288,7 @@ export function ledger() {
   const v=S.view,tab=S.ledgerTab||'events'
   const flows=S.book.events.map(external)
   return `${topbar('交易账本',btn('csv','导出','outline','download')+btn('record','记一笔','primary desktop','plus'))}
-    ${buyNotice()}
+    ${orderNotice()}
     <section class="card summary-grid">
       ${amountStat('净投入（元）',money(v.capital))}${amountStat('可用余额（元）',money(v.cash))}
       ${amountStat('期初后存入与转入',money(round(sum(flows.filter(f=>f>0)))))}

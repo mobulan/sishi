@@ -1,5 +1,5 @@
 import {S} from './state.mjs'
-import {buyNotice,draftSummary} from './orders.mjs'
+import {orderNotice,draftSummary} from './orders.mjs'
 import {act,btn,iconBtn,segment,esc,fmt,pct,money,qty,price,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
 import {lineChart,spark,ring} from './charts.mjs'
 import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
@@ -187,7 +187,7 @@ export function dashboard() {
     btn('record','记一笔','primary desktop','plus'),syncLabel())
   return `${top}
     ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
-    ${buyNotice('single')}
+    ${orderNotice('single')}
     ${S.book.draft?`<button class="reminder draft-reminder" type="button" ${act('resume-draft')}>${icon('swap')} <span>${short(S.book.draft.created)} 调仓清单 · ${draftSummary()}</span> ${icon('right',16)}</button>`:''}
     <div class="dashboard-grid">${hero()}${allocation()}</div>
     ${holdings()}`
