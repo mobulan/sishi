@@ -62,20 +62,23 @@ try {
         ForEach-Object { "dist/portable/$_" }
     New-CheckedPackage "$dist-通用分享包.zip" $share
     New-CheckedPackage "$dist-PWA.zip" $static
+    go run ./scripts/macbundle "$dist-macOS分享包.zip"
+    Confirm-ToolSuccess 'macOS Universal 2 build and zip'
     if ($WithSource) {
         $dirty = git status --porcelain
         Confirm-ToolSuccess 'git status'
         if ($dirty) { throw 'Commit the reviewed source before packaging HEAD or omit -WithSource.' }
-        $sourceFiles = git ls-tree -r --name-only HEAD
+        $sourceFiles = git -c core.quotepath=false ls-tree -r --name-only HEAD
         Confirm-ToolSuccess 'git ls-tree'
         if ($sourceFiles -match '(^|/)(data|private|dist|output|node_modules|\.local|\.tools)/|\.(xls\w*|exe|csv|zip|bak)$' -or
+            $sourceFiles -match '分享地址\.md$' -or
             ($sourceFiles | Where-Object { $_ -match '\.json$' -and $_ -notin @('package.json','package-lock.json') })) {
             throw 'Review private or generated files in HEAD before distribution'
         }
         git archive --format=zip "--output=$dist-源码.zip" HEAD
         Confirm-ToolSuccess 'git archive'
     }
-    $artifacts = @('四时.exe','dist/四时随身版.html',"$dist-通用分享包.zip","$dist-PWA.zip")
+    $artifacts = @('四时.exe','dist/四时随身版.html',"$dist-通用分享包.zip","$dist-macOS分享包.zip","$dist-PWA.zip")
     if ($WithSource) { $artifacts += "$dist-源码.zip" }
     $hashes = foreach ($item in $artifacts) {
         $sha = Get-FileHash -LiteralPath $item -Algorithm SHA256
