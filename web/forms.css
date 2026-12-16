@@ -22,10 +22,30 @@ dialog>form {display:flex;flex-direction:column;max-height:calc(100dvh - 48px);m
 .field {width:100%}
 .field>input,.field>select,.field>textarea {display:block;min-inline-size:0;box-sizing:border-box;margin:0;inline-size:100%;max-inline-size:100%}
 .field>input:not([type=checkbox],[type=radio],[type=file]),.field>select {height:46px}
-.field>input[type=date] {-webkit-appearance:none;appearance:none}
-.field>input::-webkit-date-and-time-value {min-width:0;line-height:24px;text-align:left}
-.field>input::-webkit-datetime-edit {padding:0}
-.field>input::-webkit-calendar-picker-indicator {margin-left:auto}
+.date-control {display:block;position:relative;width:100%;min-width:0;max-width:100%;height:46px}
+.date-caption {display:none}
+.date-control>input[type=date] {box-sizing:border-box;margin:0;min-inline-size:0;inline-size:100%;height:100%}
+@media (max-width:720px),(pointer:coarse) {
+  .date-control {overflow:hidden;isolation:isolate;border-radius:10px}
+  .date-control>input[type=date] {
+    position:absolute;inset:0;opacity:0;z-index:1;cursor:pointer;
+    -webkit-appearance:none;appearance:none;min-width:0!important;min-height:0;
+    padding:0!important;max-width:100%;border:none;font-size:16px;
+  }
+  .date-control>input::-webkit-calendar-picker-indicator {position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0}
+  .date-caption {
+    display:flex;align-items:center;justify-content:space-between;gap:3px;pointer-events:none;
+    height:100%;padding:0 9px;border:1px solid var(--edge);border-radius:inherit;
+    font:16px/1.4 var(--number),var(--sans);font-variant-numeric:tabular-nums;
+    color:var(--text);background:var(--card);white-space:nowrap;
+  }
+  .date-caption .ico {color:var(--sub)}
+  .date-control:focus-within {box-shadow:0 0 0 3px #16836522}
+  .date-control:focus-within .date-caption {border-color:#54a692}
+  .date-control input:user-invalid+.date-caption {border-color:var(--bad)}
+  .date-control input:disabled+.date-caption {background:var(--soft);color:var(--sub)}
+}
+@media (max-width:380px) {.date-caption .ico {display:none}}
 .leg-date {width:100%}
 .fields:has(>.field:only-child)>.field,.fields>.leg-date[hidden]+.field:last-child {grid-column:1/-1}
 .modal-body :where(.split,.line,.hstack,.inline-action)>* {min-width:0}

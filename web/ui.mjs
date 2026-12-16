@@ -48,7 +48,17 @@ export const option=(v,l,current)=>`<option value="${esc(v)}" ${v===current?'sel
 export const field=(name,label,body,cls='')=>`<label class="field ${cls}"><span>${label}</span>${body}</label>`
 export const input=(name,label,value='',attrs='',cls='')=>field(name,label,`<input name="${name}" value="${esc(value)}" ${attrs}>`,cls)
 export const num=(name,label,value='',attrs='',cls='')=>input(name,label,value,`type="number" inputmode="decimal" step="any" required ${attrs}`,cls)
-export const dateField=(name,label,value=today(),min='',max=today())=>input(name,label,value,`type="date" required ${min?'min="'+min+'"':''} ${max?'max="'+max+'"':''}`)
+// Keep the native picker and form validation. A fixed-size face on touch screens
+// prevents iOS's locale-dependent minimum date width from resizing a grid cell.
+export const dateField=(name,label,value=today(),min='',max=today())=>field(name,label,
+  `<span class="date-control"><input type="date" name="${esc(name)}" value="${esc(value)}" required ${min?'min="'+esc(min)+'"':''} ${max?'max="'+esc(max)+'"':''}><span class="date-caption" aria-hidden="true"><span>${esc(value)||'选择日期'}</span>${icon('calendar',16)}</span></span>`)
+export function syncDates(form){
+  for(const date of all('.date-control input',form)){
+    const face=date.nextElementSibling.firstElementChild
+    const text=date.value||'选择日期'
+    if(face.textContent!==text)face.textContent=text
+  }
+}
 export const select=(name,label,arr,value,cls='',attrs='')=>field(name,label,`<select name="${name}" ${attrs}>${arr.map(([k,l])=>option(k,l,value)).join('')}</select>`,cls)
 export const note=(html,kind='')=>`<div class="notice ${kind}">${icon(kind==='warn'?'alert':'info',17)}<span>${html}</span></div>`
 export const empty=(text,action='')=>`<div class="empty"><span>${esc(text)}</span>${action}</div>`

@@ -3,7 +3,7 @@ import {replay} from './core/ledger.mjs'
 import {today, isCode, validNum} from './core/base.mjs'
 import {needsFallback,mergeQuote,compatible} from './core/quotes.mjs'
 import {validateSeries} from './core/validation.mjs'
-import {localTime, $, esc, btn, iconBtn} from './ui.mjs'
+import {localTime, $, esc, btn, iconBtn, syncDates} from './ui.mjs'
 import {mountCharts} from './charts.mjs'
 
 let hidden=false
@@ -85,6 +85,11 @@ export function openModal(title,body,opts={}) {
   el.oncancel=e=>{e.preventDefault();if(!S.writing)closeModal()}
   el.scrollTop=0
   opts.mount?.(form)
+  if($('.date-control',form)){
+    syncDates(form)
+    form.addEventListener('input',()=>syncDates(form))
+    form.addEventListener('change',()=>syncDates(form))
+  }
   mountCharts()
 }
 export const confirmBox=(title,text,ok,fn,danger=false,back)=>openModal(title,`<div class="prose">${text}</div>`,
