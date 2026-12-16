@@ -67,7 +67,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         const retrieved=S.market[a.key]?.points.findLast(p=>p.d<=d())
         const manual=S.book.prices.filter(p=>p.asset===a.id&&p.d<=d()).sort((x,y)=>y.d.localeCompare(x.d))[0]
         if(manual && (!retrieved||retrieved.d<=manual.d))return manual.p
-        return retrieved?.p||(d()>=S.book.base?a.price:'')||''
+        return retrieved?.p||(d()>=S.book.base?S.book.assets.find(item=>item.id===a.id)?.price:'')||''
       }
       function rebuild(initial=false) {
         const a=current()
@@ -87,20 +87,22 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
           if(type==='adjust')fields=num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
           if(type==='reinvest')fields=num('qty','新增数量（'+unit(a)+'）',q,'min="0"')
           area.innerHTML=`<div class="fields">${fields}</div>`
-          if(plan && x && type==='buy' && px)el.qty.value=buyFromAmount(a,plan.amount,px).qty
           manualQty=initial && !!edit
         }
         update()
       }
       function update(evt) {
-        const a=current(),px=val('price'),fee=val('fee')
+        const a=current(),fee=val('fee')
         if(evt?.target===el.d && !cashOnly) {
           available=existingBalance(a)
           if(el.price)el.price.value=priceAt(a)
         }
+        // Read the price after resolving the selected date. An explicitly
+        // corrected receipt quantity always takes precedence over the estimate.
+        const px=val('price')
         if(evt?.target?.name==='qty')manualQty=!!el.qty.value
-        if(type==='buy' && !exchange(a) && !manualQty) {
-          const n=buyFromAmount(a,val('amount'),px,fee).qty
+        if(type==='buy' && !manualQty && (!exchange(a)||plan)) {
+          const n=buyFromAmount(a,exchange(a)?plan.amount:val('amount'),px,fee).qty
           el.qty.value=n||''
         }
         if(type==='transfer' && !edit && ['qty','price'].includes(evt?.target?.name))el.amount.value=round(val('qty')*px)
@@ -133,6 +135,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       }
       el.asset?.addEventListener('change',()=>rebuild())
       form.addEventListener('input',e=>{if(!['asset','more'].includes(e.target.name))update(e)})
+      el.d.addEventListener('change',update)
       form.addEventListener('click',e=>{
         if(e.target.closest('[data-act="sell-all"]')) {el.qty.value=available;update()}
       })
