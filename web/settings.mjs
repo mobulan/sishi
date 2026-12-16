@@ -4,12 +4,13 @@ import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {replay} from './core/ledger.mjs'
 import {restoreSeries,compatible} from './core/quotes.mjs'
 import {validate,validateSeries} from './core/validation.mjs'
-import {esc,$,all,act,btn,icon,iconBtn,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
+import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
 function settings() {
   openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
+  <div class="split theme-choices"><b>外观</b>${segment('appearance',[['system','跟随系统'],['light','浅色'],['dark','深色']],document.documentElement.dataset.appearance)}</div>
   <div class="menu">
   ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
@@ -137,6 +138,7 @@ function method() {
     <h3>日常只记资金和成交</h3><p>净值按持有份额自动计算。银行卡直接买入、卖出直接取现，选择外部资金即可同时记录本金。用组合可用余额交易时，只在转入转出时改动本金。现金类的货币基金需要赎回后才能作为余额使用。</p>
     <h3>净投入与盈亏</h3><p>总资产减去净投入等于累计盈亏。首页累计收益率沿用 Excel 的盈亏除以净投入口径。单只标的以含费买入额减去卖出净回款及现金分红记净投入。净投入不为正时不计算这个比率。</p>
     <h3>时间加权收益率</h3><p>假设资金在日末进出，每日先从资产变化中扣除净入金，再除以上次市值，按日复合。图表按区间起点归零。旧记录按相邻快照的本金变化近似推算。与首页的累计收益率通常不同。</p>
+    <h3>场外买入待办</h3><p>选普通基金，填日期和含费扣款。按北京时间选择提交时段，或直接指定平台注明的净值日。有手续费时按回单填写。应用联网打开后会检查正式净值，按扣款减手续费再除以净值换算份额。点「确认买入」才按净值日记账，盘中估算不会用于确认。</p>
     <h3>行情与确认</h3><p>场内市值按市场价，场外按公布单位净值或更新的当日盘中估算。分时曲线可来自不同估算源。货币基金以 1 元面值按日估计收益再投，具体到账时间和取整方式以平台为准。份额不一致时可按回单校准。</p>
     <h3>调仓</h3><p>单类绝对偏差严格超过 ${fmt(S.book.threshold*100,4,0)} 个百分点时提醒。智能买卖以总资产乘总偏离度为分界，超过时按目标分配，否则存入填坑、取出削峰。调仓只生成清单，请在真实成交后核对再记账。</p>
     <h3>风险指标</h3><p>波动率以观察日收益的样本标准差乘 √252。夏普用日均超额收益除以日波动率再乘 √252，当前无风险年利率为 ${pct(S.book.rf)}。风险样本剔除当日未确认的估算，周末货基收益合并至下一观察日。年化收益与资金加权收益按实际日数和 365 天折算。短于 30 天不年化。</p>
@@ -248,6 +250,7 @@ async function previewImport(data,title) {
   openModal(title,`<div class="panel stack"><h3>${esc(b.name)}</h3>
     <div class="fields">${amountStat('期初日期',esc(b.base))}${amountStat('历史快照',b.archive.length+' 条')}
     ${amountStat('持仓标的',b.assets.length+' 个') }${amountStat('交易流水',b.events.length+' 条')}
+    ${b.pendingBuys?.length||b.draft?amountStat('单笔与定投买入待办',(b.pendingBuys?.length||0)+' 笔')+amountStat('调仓待办',(b.draft?.events.length||0)+' 笔'):''}
     ${amountStat('净投入',money(summary.capital))}${amountStat('按现有报价估值',money(summary.total))}</div></div>
     ${pending?note(pending+' 项缺少期初净值，将暂按原市值保留，导入后请核对。','warn'):''}
     ${b.assets.some(a=>a.inferred)?note('工作簿没有实际份额，已按期初市值推算。请在导入后核对。'):''}

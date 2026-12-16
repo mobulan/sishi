@@ -77,11 +77,27 @@ function sellUnits(a, need, raisingCash) {
   const withOdd=units(odd+(raisingCash?ceilStep(n-odd,a.step):floorStep(n-odd,a.step)))
   return Math.min(a.qty,raisingCash?Math.min(normal,withOdd):Math.max(normal,withOdd))
 }
+// Keep the NAV and unit size as exact decimal factors until we round the
+// number of steps. For example, 1.13 / 2 is exactly 56.5 hundredths.
+function decimalParts(value){
+  const [mantissa,exponent='0']=String(value).split('e')
+  const [whole,fraction='']=mantissa.split('.')
+  return {digits:BigInt(whole+fraction),scale:fraction.length-Number(exponent)}
+}
+function subscriptionQty(amount,fee,price,step){
+  const fen=BigInt(Math.round(amount*100))-BigInt(Math.round(fee*100))
+  const p=decimalParts(price),s=decimalParts(step)
+  const power=p.scale+s.scale-2
+  const numerator=fen*10n**BigInt(Math.max(power,0))
+  const divisor=p.digits*s.digits*10n**BigInt(Math.max(-power,0))
+  const count=(2n*numerator+divisor)/(2n*divisor)
+  return units(Number(count)*step)
+}
 export function buyFromAmount(a,amount,price=a.price,fee=0) {
-  if(!(amount>fee && price>0))return {amount:0,qty:0}
-  const n=(amount-fee)/price
-  const qty=exchange(a)?floorStep(n,a.step):units(Math.round(n/a.step)*a.step)
-  return {amount:exchange(a)?round(round(qty*price)+fee):amount,qty}
+  if(!(amount>fee&&price>0&&a.step>0)||![amount,fee,price,a.step].every(Number.isFinite))return {amount:0,qty:0}
+  if(!exchange(a))return {amount,qty:subscriptionQty(amount,fee,price,a.step)}
+  const qty=floorStep((amount-fee)/price,a.step)
+  return {amount:round(round(qty*price)+fee),qty}
 }
 
 // This function returns a draft. No mutation of the book or automatic execution.

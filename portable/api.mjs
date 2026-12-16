@@ -76,7 +76,7 @@ export async function localAPI(path,body,signal) {
     const value=await get('book')
     const version=value?.version||'empty'
     if(q.get('version')===version)return {version}
-    return {book:value?.book||null,version,local:true,portable:true,app:'1.0.0'}
+    return {book:value?.book||null,version,local:true,portable:true,app:SISHI_RELEASE}
   }
   if(route==='backups') {
     if(q.has('name'))return get('snapshot/'+q.get('name'))

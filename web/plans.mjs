@@ -1,6 +1,7 @@
 import {S,copyBook,openModal,setActions,save,nextDay,confirmBox} from './state.mjs'
 import {uid,today,schedule,cycles,exchange,unit,round} from './core/base.mjs'
 import {btn,iconBtn,icon,tag,code,esc,fmt,money,qty,note,empty,select,dateField,num,portfolioSymbol,amountStat,act} from './ui.mjs'
+import {buyNotice} from './orders.mjs'
 import {topbar} from './dashboard.mjs'
 import {assetBy,assetOptions,record} from './transactions.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
@@ -34,6 +35,7 @@ function form(id='',assetId='') {
 function tile(p) {
   const a=assetBy(p.asset)
   const {due,next}=schedule(S.book,p)
+  const staged=S.book.pendingBuys?.filter(o=>o.plan===p.id).length||0
   const count=S.book.events.filter(e=>e.plan===p.id && e.type==='buy').length
   const active=p.active,pending=active&&due.length>0
   const expected=buyFromAmount(a,p.amount)
@@ -48,6 +50,7 @@ function tile(p) {
      <div class="panel stack tight">
        <div class="split"><span>${pending?'最早待办':'下一期'}</span><b>${active?due[0]||next:'—'}</b></div>
        <div class="split"><span>付款方式</span><b>${p.outside?'银行卡直接买入':'使用组合余额'}</b></div>
+       ${staged?`<div class="split"><span>买入待办</span><b>${staged} 期</b></div>`:''}
        <div class="split"><span>已确认</span><b>${count} 期</b></div>
      </div>
      <div class="split plan-btns">${btn('pause-plan',active?'暂停':'恢复','quiet',active?'minus':'refresh',p.id)}
@@ -57,6 +60,7 @@ function tile(p) {
 export function plans() {
   const items=S.book.plans.map(p=>({p,due:p.active?schedule(S.book,p).due.length:0})).sort((a,b)=>b.due-a.due)
   return `${topbar('定投计划',btn('new-plan','新建计划','primary','plus'))}
+    ${buyNotice('plan')}
     <div class="plan-banner">${icon('calendar',22)}<div><b>${items.filter(x=>x.p.active).length} 个进行中　${items.reduce((s,x)=>s+x.due,0)} 期待确认</b>
     <small>四时只提醒和记账，不会自动下单或扣款。</small></div></div>
     ${items.length?`<div class="plans-grid">${items.map(x=>tile(x.p)).join('')}</div>`:
@@ -91,7 +95,7 @@ setActions({
     }
     p.active=!p.active;await save(b,p.active?'计划已恢复':'计划已暂停')
   },
-  'delete-plan':id=>confirmBox('删除计划？','已记账的买入、跳过记录和持有份额会完整保留。','删除计划',async()=>{
+  'delete-plan':id=>confirmBox('删除计划？','已有的买入待办、流水和持有份额会完整保留。','删除计划',async()=>{
     const b=copyBook();b.plans=b.plans.filter(p=>p.id!==id);await save(b,'计划已删除')
   },true)
 })

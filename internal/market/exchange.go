@@ -25,6 +25,16 @@ func securityType(key string) string {
 	}
 	return ""
 }
+
+// Benchmarks have published index levels, but cannot be added as securities.
+func historyType(key string) string {
+	switch key {
+	case "sh000300", "sh000905", "sh000016":
+		return "index"
+	}
+	return securityType(key)
+}
+
 func (c *Client) findSecurities(ctx context.Context, q string) []Item {
 	b, e := c.get(ctx, "https://smartbox.gtimg.cn/s3/?v=2&q="+url.QueryEscape(q)+"&t=all", qq)
 	if e != nil {
@@ -123,12 +133,16 @@ func rowPrice(row []json.RawMessage) (string, float64) {
 }
 
 func (c *Client) exchange(ctx context.Context, key string, old Series) (Series, error) {
-	s := Series{Item: Item{Key: key, Kind: securityType(key)}, Source: "腾讯行情"}
+	s := Series{Item: Item{Key: key, Kind: historyType(key)}, Source: "腾讯行情"}
 	if s.Kind == "" {
 		return s, errEmpty
 	}
 	ch := make(chan KLine, 1)
-	go func() { ch <- c.kline(ctx, key, ",,640,qfq") }()
+	if s.Kind == "index" {
+		close(ch)
+	} else {
+		go func() { ch <- c.kline(ctx, key, ",,640,qfq") }()
+	}
 	raw := c.kline(ctx, key, ",,2000,")
 	qfq := <-ch
 	if info := raw.Qt[key]; len(info) > 2 && strings.Trim(string(info[2]), "\"") == key[2:] {
@@ -199,7 +213,7 @@ func (c *Client) exchange(ctx context.Context, key string, old Series) (Series, 
 	if len(s.Points) == 0 {
 		return s, errEmpty
 	}
-	if len(adj) == 0 {
+	if s.Kind != "index" && len(adj) == 0 {
 		s.Warning = "复权序列暂不可用，分析使用收盘价"
 	}
 	s.Points = merge(nil, s.Points)

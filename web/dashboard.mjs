@@ -1,4 +1,5 @@
 import {S} from './state.mjs'
+import {buyNotice,draftSummary} from './orders.mjs'
 import {act,btn,iconBtn,segment,esc,fmt,pct,money,qty,price,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
 import {lineChart,spark,ring} from './charts.mjs'
 import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
@@ -13,7 +14,7 @@ export function navigation(mobile=false) {
 export function header() {
   return `<div class="wrap headbar"><a class="brand" href="#home"><img alt="" src="./icon.svg" width="33" height="33">四时</a>
   ${S.book?`<nav class="nav" aria-label="主导航">${navigation()}</nav>`:''}
-  <div class="tools">${!S.local?tag('手机端'):(S.book&&!S.portable?iconBtn('share','手机访问','phone'):'')}
+  <div class="tools">${iconBtn('theme','切换到深色模式','moon','','to-dark')}${iconBtn('theme','切换到浅色模式','sun','','to-light')}${!S.local?tag('手机端'):(S.book&&!S.portable?iconBtn('share','手机访问','phone'):'')}
   ${S.book?iconBtn('settings','组合设置与数据管理','settings'):''}</div></div>`
 }
 export function syncLabel() {
@@ -32,7 +33,7 @@ export function performanceChart() {
   const start=rows[0].nav
   const main=metric==='value'
   const profit=metric==='profit'
-  const list=main?[{label:'总资产',get:r=>r.total},{label:'净投入',get:r=>r.capital,dash:true,color:'#b18c54',stair:true}]
+  const list=main?[{label:'总资产',get:r=>r.total},{label:'净投入',get:r=>r.capital,dash:true,color:'var(--baseline)',stair:true}]
     :profit?[{label:'累计盈亏',get:r=>r.profit}]
     :[{label:'区间收益率',get:r=>start>0?r.nav/start-1:0,format:v=>pct(v,true)}]
   return lineChart(rows,list,{
@@ -62,20 +63,75 @@ function hero() {
     ${ranges('range',S.range)}
   </div></section>`
 }
+function donutLabel(group) {
+  if(!group)return `<strong>${S.view.total?pct(S.view.theta):'—'}</strong><span>总偏离度 ${icon('info',12)}</span>`
+  return `<span>${esc(group.name)}</span><strong>${pct(group.ratio)}</strong><small>${money(group.value)}</small>`
+}
 function allocation() {
-  const {groups,theta,triggered}=S.view
+  const {groups,theta,triggered,total}=S.view
   const text=triggered.length?triggered.length+' 类超限':'阈值内'
+  const limit=S.book.threshold
+  const scale=Math.max(.01,limit,...groups.map(g=>Math.abs(g.diff)))
+  const threshold=fmt(limit*100,4,0)
+  const chosen=groups.find(g=>g.id===S.group)
   return `<section class="card allocation">
-    <div class="alloc-title"><h2>资产配置</h2><button type="button" class="status-pill ${triggered.length?'amber':''}" ${act('rebalance')}>${icon(triggered.length?'alert':'check',14)}${S.view.total?text:'未建仓'}</button>${iconBtn('targets','调整目标与阈值','adjust')}</div>
+    <div class="alloc-title"><h2>资产配置</h2><button type="button" class="status-pill ${triggered.length?'amber':''}" ${act('rebalance')}>${icon(triggered.length?'alert':'check',14)}${total?text:'未建仓'}</button>${iconBtn('targets','调整目标与阈值','adjust')}</div>
     <div class="alloc-body">
-      <div class="ring-box">${ring(groups)}<button type="button" class="donut-center" ${act('threshold')}><strong>${pct(theta)}</strong><span>总偏离度 ${icon('info',12)}</span></button></div>
-      <div class="alloc-table">
-        <div class="alloc-row alloc-header"><span>资产类别</span><span>当前占比</span><span>目标</span><span title="实际占比减去目标占比">偏差</span></div>
-        ${groups.map((g,i)=>`<button type="button" class="alloc-row ${g.triggered?'flag':''}" ${act('group',g.id)}>
-          <span><i class="legend-dot" style="background:${groupColor(i)}"></i>${esc(g.name)}</span><b>${pct(g.ratio)}</b><span>${fmt(g.target*100,2,0)}%</span><span>${S.view.total?pct(g.diff,true):'—'}</span></button>`).join('')}
+      <div class="ring-box">
+        ${ring(groups,S.group)}
+        <button type="button" class="donut-center" ${act('threshold')} aria-label="查看总偏离度 ${pct(theta)} 与阈值说明">${donutLabel(chosen)}</button>
+      </div>
+      <div class="alloc-table" style="--band:${100*limit/scale}%">
+        <div class="alloc-row alloc-header"><span>资产类别</span><span>当前</span><span>目标</span><span>偏差（百分点）</span></div>
+        ${groups.map((g,i)=>{
+          const deviation=total?pct(g.diff,true).slice(0,-1):'—'
+          const label=total?`当前 ${pct(g.ratio)}，目标 ${pct(g.target)}，偏差 ${deviation} 个百分点${g.triggered?'，超限':''}`:'未建仓'
+          return `<button type="button" class="alloc-row ${g.triggered?'flag':''} ${g===chosen?'is-active':''}" ${act('group',g.id)}
+              style="--swatch:${groupColor(i)};--point:${50+50*g.diff/scale}%"
+              aria-label="${esc(g.name)}，${label}，筛选持仓" aria-pressed="${g===chosen}" aria-controls="holdings">
+            <span><i class="legend-dot"></i>${esc(g.name)}</span><b>${total?pct(g.ratio):'—'}</b><span>${fmt(g.target*100,2,0)}%</span>
+            <span class="deviation"><span class="deviation-rail" aria-hidden="true">${total?'<i></i>':''}</span><b>${deviation}</b></span></button>`
+        }).join('')}
+        <button type="button" class="deviation-key" ${act('threshold')}><span>← 低配　·　超配 →</span><span>阈值 ±${threshold} 个百分点 ${icon('info',13)}</span></button>
       </div>
     </div>
   </section>`
+}
+
+// Keep the chart mounted while the selected category filters the rows below it.
+export function bindAllocation(){
+  const card=document.querySelector('.allocation')
+  if(!card)return
+  const controls=[...card.querySelectorAll('[data-act=group]')]
+  const center=card.querySelector('.donut-center')
+  const arcs=card.querySelector('.ring-chart')
+  let shown
+  function highlight(id) {
+    if(shown===id)return
+    shown=id
+    const group=S.view.groups.find(g=>g.id===id)
+    center.innerHTML=donutLabel(group)
+    arcs.classList.toggle('has-active',Boolean(group?.ratio))
+    for(const el of controls)el.classList.toggle('is-active',el.dataset.id===id)
+  }
+  for(const el of controls){
+    el.onpointerenter=e=>{if(e.pointerType!=='touch')highlight(el.dataset.id)}
+    el.onpointerleave=()=>highlight(S.group)
+    el.onfocus=()=>highlight(el.dataset.id)
+    el.onblur=()=>highlight(S.group)
+  }
+  card.onkeydown=e=>{
+    if(e.key==='Escape'&&S.group)selectGroup(S.group)
+  }
+  card.addEventListener('filterchange',()=>{
+    for(const el of controls)if(el.tagName==='BUTTON')el.setAttribute('aria-pressed',String(el.dataset.id===S.group))
+    highlight(S.group)
+  })
+}
+export function selectGroup(id) {
+  S.group=S.group===id?'':id
+  document.querySelector('.allocation')?.dispatchEvent(new Event('filterchange'))
+  document.getElementById('holdings').outerHTML=holdings()
 }
 function trendData(a) {
   let perf=1
@@ -131,7 +187,8 @@ export function dashboard() {
     btn('record','记一笔','primary desktop','plus'),syncLabel())
   return `${top}
     ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
-    ${S.book.draft?`<button class="reminder draft-reminder" type="button" ${act('resume-draft')}>${icon('swap')} ${short(S.book.draft.created)} 调仓清单 · ${S.book.draft.events.length} 笔待核对 ${icon('right',16)}</button>`:''}
+    ${buyNotice('single')}
+    ${S.book.draft?`<button class="reminder draft-reminder" type="button" ${act('resume-draft')}>${icon('swap')} <span>${short(S.book.draft.created)} 调仓清单 · ${draftSummary()}</span> ${icon('right',16)}</button>`:''}
     <div class="dashboard-grid">${hero()}${allocation()}</div>
     ${holdings()}`
 }
@@ -144,7 +201,7 @@ export function welcome() {
     <h1>开始记录你的组合</h1>
     <p>设定目标，添加持仓。每次打开时，四时会自动补齐净值与组合走势。</p>
     <div class="actions">${btn('new','创建组合','primary','plus') }${S.local&&!S.portable?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
-    ${btn('restore','已有四时备份？导入账本','link')}
+    <div class="hstack welcome-links">${btn('restore','已有四时备份？导入账本','link')}<a class="btn link" href="#research">${icon('stats',16)}先试组合回测</a></div>
     <div class="welcome-foot">${icon('shield',16)} ${S.portable?'仅存当前浏览器，清理数据前请导出备份':'账本保存在本机，无需注册'}</div>
   </section>`
 }

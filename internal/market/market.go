@@ -32,6 +32,9 @@ func stamp() string             { return time.Now().In(Shanghai).Format(time.RFC
 
 var errEmpty = errors.New("未取得有效行情")
 
+// ErrCacheMiss is expected on a fresh installation. No upstream request was made.
+var ErrCacheMiss = errors.New("暂无缓存")
+
 type Item struct {
 	Key      string  `json:"key"`
 	Name     string  `json:"name"`
@@ -139,7 +142,7 @@ func (c *Client) SeriesFor(ctx context.Context, key, mode string) (Series, error
 	old := c.Cached(key)
 	if mode == "cache" {
 		if len(old.Points) == 0 {
-			return old, errEmpty
+			return old, ErrCacheMiss
 		}
 		return old, nil
 	}

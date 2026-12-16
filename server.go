@@ -31,7 +31,7 @@ type app struct {
 	share  sharing
 }
 
-const release = "1.0.0"
+const release = "1.1.0"
 
 func respond(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -111,7 +111,15 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 	})
 	mux.HandleFunc("GET /api/series", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if !market.ValidKey(q.Get("key")) {
+			fail(w, 400, "行情代码格式无效")
+			return
+		}
 		s, e := a.prices.SeriesFor(r.Context(), q.Get("key"), q.Get("mode"))
+		if errors.Is(e, market.ErrCacheMiss) {
+			respond(w, 200, map[string]bool{"cached": false})
+			return
+		}
 		if e != nil {
 			fail(w, 502, e.Error())
 			return

@@ -47,6 +47,17 @@ func TestFallback(t *testing.T) {
 		t.Fatal(s, e)
 	}
 }
+func TestPriceIndices(t *testing.T) {
+	for _, k := range []string{"sh000300", "sh000905", "sh000016"} {
+		if historyType(k) != "index" || securityType(k) != "" {
+			t.Fatalf("tradable index %s", k)
+		}
+	}
+	if historyType("sh000321") != "" || historyType("sz000300") != "stock" {
+		t.Fatal("unexpected cross-market match")
+	}
+}
+
 func TestLive(t *testing.T) {
 	if os.Getenv("SISHI_LIVE") != "1" {
 		t.Skip("set SISHI_LIVE=1 for public network tests")
@@ -75,6 +86,14 @@ func TestLive(t *testing.T) {
 			t.Error(key, "search", e)
 		}
 	}
+	for _, k := range []string{"sh000300", "sh000905", "sh000016"} {
+		s, err := c.SeriesFor(ctx, k, "refresh")
+		if err != nil || len(s.Points) < 50 || s.Kind != "index" || s.Warning != "" || s.Points[0].Adjusted != 0 {
+			t.Error(k, "index history", err)
+		} else {
+			t.Log(k, s.Name, len(s.Points), s.Points[len(s.Points)-1].Date)
+		}
+	}
 	t.Log("quotes", c.Quotes(ctx, keys))
 	for _, k := range []string{"sh510300", "f161725"} {
 		mins, e := c.Minutes(ctx, k)
@@ -98,5 +117,26 @@ func TestPublishedSupplement(t *testing.T) {
 	n = []byte(`{"ErrCode":0,"Data":{"LSJZList":[{"FSRQ":"2024-01-03","DWJZ":"0.0000"},{"FSRQ":"2024-01-02","DWJZ":"0.2000"}]}}`)
 	if !extendFund(&s, n) || s.Points[1].Price != 1 || s.Points[1].Income != 0 {
 		t.Fatal(s)
+	}
+}
+
+func TestFundMinutes(t *testing.T) {
+	raw := []byte(`{"result":{"data":{"worth_date":"20240101","networth":null}}}`)
+	none, err := parseFundMinutes(raw, "000001")
+	if err != nil || none.Points == nil || len(none.Points) > 0 || none.Date != "" {
+		t.Fatal(none, err)
+	}
+	if _, err := parseFundMinutes([]byte(`{}`), "000001"); err == nil {
+		t.Fatal("missing payload")
+	}
+	raw = []byte(`{"result":{"data":{"networth":[
+  {"symbol":"000001","pre_date":"2024-01-03","min_time":"10:00","pre_nav":1.1},
+  {"symbol":"000001","pre_date":"2024-01-02","min_time":"15:00","pre_nav":8},
+  {"symbol":"000001","pre_date":"2024-01-03","min_time":"09:30","pre_nav":1,"pre_nav2":0},
+  {"symbol":"000002","pre_date":"2024-01-03","min_time":"10:30","pre_nav":9}
+ ]}}}`)
+	out, err := parseFundMinutes(raw, "000001")
+	if err != nil || out.Date != "2024-01-03" || len(out.Points) != 2 || out.Points[0].Price != 1 || out.Points[1].Time != "10:00" {
+		t.Fatal(out, err)
 	}
 }

@@ -1,7 +1,9 @@
 import {S,setActions,copyBook,openModal,closeModal,confirmBox,save,nextDay,after} from './state.mjs'
 import {actions,today,round,uid,exchange,unit,types,sum,units,requireThat as check} from './core/base.mjs'
-import {external,settlement,replay} from './core/ledger.mjs'
+import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
+import {fundBuy,stageOrder,pricedBuy,ruleAt} from './core/orders.mjs'
+import {buyNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
 import {esc,$,all,act,btn,iconBtn,select,field,input,num,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
 import {menuEntry} from './settings.mjs'
@@ -22,13 +24,15 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
   if(nextDay(S.book)>today())return openModal('记一笔',note('今天的期末市值已在迁移记录内。明天起可记新交易。如需修正今天的份额，请核对期初。'),{footer:btn('calibrate','核对份额','primary')})
   const asset=assetBy(assetId)||S.view.assets[0],base=edit?.d||period||today()
   const cashOnly=moneyTypes.includes(type)
+  let method='auto',rule=plan?'before':ruleAt(Date.now()),chosenRule=false
   const special=extraTypes.includes(type)
   const tabs=[...mainTypes.map(t=>[t,actions[t]]),['more','更多']]
   const formFields=`${!locked?segment('record-type',tabs,special?'more':type,'form-segment trade-type'):''}
    ${special&&!locked?select('more','记录类型',extraTypes.map(k=>[k,actions[k]]),type):''}
-   ${plan?note(esc(period)+' 期定投。请核对真实成交日期、份额和扣款金额。'):''}
+   ${plan?note(esc(period)+' 期定投。请核对平台扣款日期和金额。'):''}
    ${!asset&&!cashOnly?empty('请先添加要记录的标的',btn('find','添加标的','outline','plus')):`
     ${!cashOnly?select('asset','标的',assetOptions(),asset.id,'',plan?'disabled':''):''}
+    <div id="buy-entry" hidden></div>
     <div class="fields">
       ${dateField('d',cashOnly?'发生日期':'确认日期',base,period||nextDay(S.book))}
       ${['buy','sell','dividend'].includes(type)?select('outside',type==='buy'?'付款方式':'资金去向',
@@ -54,12 +58,8 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       function existingBalance(a) {
         if(!a)return 0
         if(!edit && d()===today())return a.qty
-        const b=copyBook()
-        const idx=edit?b.events.findIndex(e=>e.id===edit.id):Infinity
-        b.events=b.events.filter((e,i)=>e.d<d() && e.id!==edit?.id || e.d===d() && i<idx)
-        b.prices=b.prices.filter(p=>p.d<=d())
-        try{return replay(b,S.market,S.quotes,d()).assets.find(x=>x.id===a.id).qty}
-        catch{return a.qty}
+        try{return unitsBefore(S.book,S.market,a.id,d(),edit?.id)}
+        catch{return 0}
       }
       function priceAt(a){
         if(a.kind==='money')return 1
@@ -67,19 +67,28 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         const retrieved=S.market[a.key]?.points.findLast(p=>p.d<=d())
         const manual=S.book.prices.filter(p=>p.asset===a.id&&p.d<=d()).sort((x,y)=>y.d.localeCompare(x.d))[0]
         if(manual && (!retrieved||retrieved.d<=manual.d))return manual.p
-        return retrieved?.p||(d()>=S.book.base?a.price:'')||''
+        return retrieved?.p||(d()>=S.book.base?S.book.assets.find(item=>item.id===a.id)?.price:'')||''
       }
-      function rebuild(initial=false) {
+      function rebuild(initial=false,keep=false) {
         const a=current()
+        const eligible=type==='buy'&&!edit&&fundBuy(a)
+        const auto=eligible&&method==='auto'
+        const entry=$('#buy-entry',form)
+        entry.hidden=!eligible
+        entry.innerHTML=eligible?segment('buy-entry',[['auto','自动按净值'],['manual','按回单填写']],method,'form-segment'):''
+        $('#submit',form).textContent=edit?'保存修改':'确认记账'
+        preview.classList.toggle('order-preview',auto)
         if(!cashOnly) {
           available=existingBalance(a)
           const m=a.kind==='money',x=exchange(a)
           const q=initial?edit?.qty??'':''
           const px=initial&&edit?.price?edit.price:priceAt(a)
           const p=num('price',x?'实际成交价（元）':type==='transfer'?'转入日单价（元）':'确认净值（元）',px,'min="0.000001" '+(m?'readonly':''))
-          const amount=initial?edit?.amount??plan?.amount:''
+          const amount=keep?el.amount?.value:initial?edit?.amount??plan?.amount:''
+          const fee=keep?{fee:el.fee?.value}:edit||{}
           let fields=''
-          if(type==='buy')fields=(x?qInput(a,q):cashField('买入扣款（含费，元）',amount))+p+feeField(edit||{})+
+          if(auto)fields=cashField('买入扣款（含费，元）',amount)+feeField(fee)+navSelect(rule)
+          else if(type==='buy')fields=(x?qInput(a,q):cashField('买入扣款（含费，元）',amount))+p+feeField(fee)+
             (x?'':num('qty','确认份额（可修正）',q,'min="0" placeholder="自动换算"'))
           if(type==='sell')fields=qInput(a,q,true)+p+feeField(edit||{})
           if(type==='dividend')fields=cashField('实际到账（元）',amount)
@@ -87,20 +96,43 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
           if(type==='adjust')fields=num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
           if(type==='reinvest')fields=num('qty','新增数量（'+unit(a)+'）',q,'min="0"')
           area.innerHTML=`<div class="fields">${fields}</div>`
-          if(plan && x && type==='buy' && px)el.qty.value=buyFromAmount(a,plan.amount,px).qty
           manualQty=initial && !!edit
+          datePricing(el)
+          S.dialog.onMarket=auto?()=>update():undefined
         }
         update()
       }
       function update(evt) {
-        const a=current(),px=val('price'),fee=val('fee')
+        const a=current(),fee=val('fee')
+        if(el.navRule) {
+          if(evt?.target===el.navRule){chosenRule=true;rule=el.navRule.value}
+          if(evt?.target===el.d&&!chosenRule){
+            rule=d()===today()&&!plan?ruleAt(Date.now()):'before'
+            el.navRule.value=rule
+          }
+          datePricing(el)
+          const amount=val('amount')
+          const status=statusOf({d:d(),navRule:el.navRule.value,amount:amount||Math.max(1,a.min),fee},a)
+          const ready=!!amount&&status.ready
+          const submit=$('#submit',form)
+          submit.textContent=ready?'确认买入':'保存待办'
+          submit.dataset.nav=ready?[status.navDate,status.price,status.qty].join('/'):''
+          preview.innerHTML=!amount&&status.ready?
+            `<span>${status.navDate} 正式净值</span><strong>${price(status.price)}</strong>`:orderPreview(status,el.navRule.value)
+          help.textContent=(ready?'确认后按净值日入账，新份额只参与之后的涨跌。':'正式净值公布后自动算份额，待你确认才记账。')+
+            '手续费默认 0 元，有费用请按回单填写。'+(el.outside.value==='no'&&!S.hidden?' 可用余额 '+fmt(S.view.cash)+' 元。':'')
+          return
+        }
         if(evt?.target===el.d && !cashOnly) {
           available=existingBalance(a)
           if(el.price)el.price.value=priceAt(a)
         }
+        // Read the price after resolving the selected date. An explicitly
+        // corrected receipt quantity always takes precedence over the estimate.
+        const px=val('price')
         if(evt?.target?.name==='qty')manualQty=!!el.qty.value
-        if(type==='buy' && !exchange(a) && !manualQty) {
-          const n=buyFromAmount(a,val('amount'),px,fee).qty
+        if(type==='buy' && !manualQty && (!exchange(a)||plan)) {
+          const n=buyFromAmount(a,exchange(a)?plan.amount:val('amount'),px,fee).qty
           el.qty.value=n||''
         }
         if(type==='transfer' && !edit && ['qty','price'].includes(evt?.target?.name))el.amount.value=round(val('qty')*px)
@@ -108,7 +140,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         let desc='当前可用余额',value=money(S.view.cash)+' 元'
         let hint=type==='interest'?'现金利息计入收益，不改变净投入。':'存取款只改变可用余额和本金。需要同时分配买卖时，可在首页选择「智能调仓」。'
         if(!cashOnly) {
-          const info='现有 '+fmt(available,6,0)+' '+unit(a)+'。'
+          const info=S.hidden?'':'现有 '+fmt(available,6,0)+' '+unit(a)+'。'
           if(type==='buy'){
             desc='实际扣款'
             value=money(exchange(a)?round(round(count*px)+fee):val('amount'))+' 元'
@@ -126,14 +158,17 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
             value=qty(type==='adjust'?count:count+available)+' '+unit(a)
             hint=info+' 不改变净投入，数量变化会反映在当天盈亏中。'
           }
-          if(el.outside?.value==='no'&&type==='buy')hint+=' 当前可用 '+fmt(S.view.cash)+' 元。'
+          if(el.outside?.value==='no'&&type==='buy'&&!S.hidden)hint+=' 当前可用 '+fmt(S.view.cash)+' 元。'
         }
         preview.innerHTML=`<span>${desc}</span><strong>${value}</strong>`
         help.textContent=hint
       }
-      el.asset?.addEventListener('change',()=>rebuild())
+      el.asset?.addEventListener('change',()=>{method='auto';rebuild()})
       form.addEventListener('input',e=>{if(!['asset','more'].includes(e.target.name))update(e)})
+      form.addEventListener('change',e=>{if(['d','navRule','outside'].includes(e.target.name))update(e)})
       form.addEventListener('click',e=>{
+        const mode=e.target.closest('[data-act="buy-entry"]')
+        if(mode&&method!==mode.dataset.id){method=mode.dataset.id;rebuild(false,true)}
         if(e.target.closest('[data-act="sell-all"]')) {el.qty.value=available;update()}
       })
       rebuild(true)
@@ -147,6 +182,16 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       if(plan||edit?.plan){event.plan=plan?.id||edit.plan;event.period=period||edit.period}
       if(fd.has('outside'))event.outside=fd.get('outside')==='yes'
       for(const prop of ['qty','price','amount','fee'])if(fd.has(prop))event[prop]=+fd.get(prop)
+      if(fd.has('navRule')){
+        event.navRule=fd.get('navRule')
+        checkDebit(event,a)
+        const status=statusOf(event,a)
+        const shown=$('#submit',form).dataset.nav
+        const confirmed=status.ready&&shown===[status.navDate,status.price,status.qty].join('/')
+        if(!confirmed)return save(stageOrder(b,event),'已保存买入待办，等待确认')
+        b.events.push(pricedBuy(event,status))
+        return save(b,'买入已确认，按 '+status.navDate+' 的净值入账')
+      }
       if(type==='buy'&&exchange(a))event.amount=round(round(event.qty*event.price)+event.fee)
       if(edit)b.events[b.events.findIndex(x=>x.id===edit.id)]=event
       else b.events.push(event)
@@ -231,6 +276,7 @@ export function ledger() {
   const v=S.view,tab=S.ledgerTab||'events'
   const flows=S.book.events.map(external)
   return `${topbar('交易账本',btn('csv','导出','outline','download')+btn('record','记一笔','primary desktop','plus'))}
+    ${buyNotice()}
     <section class="card summary-grid">
       ${amountStat('净投入（元）',money(v.capital))}${amountStat('可用余额（元）',money(v.cash))}
       ${amountStat('期初后存入与转入',money(round(sum(flows.filter(f=>f>0)))))}

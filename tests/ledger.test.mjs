@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {blankBook, assetFor, schedule, dayOf, isDate} from '../web/core/base.mjs'
-import {replay} from '../web/core/ledger.mjs'
+import {replay,unitsBefore} from '../web/core/ledger.mjs'
 
 const d0='2024-01-01',d1='2024-01-02',d2='2024-01-03',d3='2024-01-04'
 function fixture(kind='fund') {
@@ -127,4 +127,16 @@ test('期初份额经校准后仍保留原表末行快照，后续按实际份�
   const v=replay(b,data,{},d1)
   assert.equal(v.rows[0].total,99);assert.equal(v.total,99.5)
   assert.equal(v.current.pnl,.5);assert.equal(v.capital,100)
+})
+
+test('补录历史卖出时按当时实际份额操作，未来待办与后续成交不会影响“全部卖出”',()=>{
+  const b=fixture()
+  b.events=[buy,sell]
+  b.draft={created:d3,events:[{id:'future',d:d3,batch:'pending',type:'deposit',amount:10}]}
+  assert.equal(unitsBefore(b,data,'a',d0),0)
+  assert.equal(unitsBefore(b,data,'a',d1),100)
+  assert.equal(unitsBefore(b,data,'a',d2,'s'),100)
+  assert.equal(unitsBefore(b,data,'a',d2),50)
+  assert.equal(b.draft.created,d3)
+  assert.equal(b.events.length,2)
 })

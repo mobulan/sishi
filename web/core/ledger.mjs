@@ -183,6 +183,17 @@ function agenda(book, state, market, end) {
   return [...calendar.keys()].sort().map(d=>[d,calendar.get(d)])
 }
 
+// A draft and later receipts cannot change the quantity available on a
+// historical sale date. Same-day events keep their original ledger order.
+export function unitsBefore(book,market,assetId,d,editingID){
+  if(!d || d<book.base)return 0
+  const index=editingID?book.events.findIndex(e=>e.id===editingID):Infinity
+  const snapshot={...book,draft:undefined,pendingBuys:undefined,
+    events:book.events.filter((e,i)=>e.id!==editingID&&(e.d<d||e.d===d&&i<index)),
+    prices:book.prices.filter(p=>p.d<=d)}
+  return replay(snapshot,market,{},d).assets.find(x=>x.id===assetId)?.qty??0
+}
+
 // Day-end accounting. Dates with only a money-fund distribution accrue income,
 // while risk analytics fold non-trading days into the next observed trading day.
 export function replay(book,market={},quotes={},end=today()) {
