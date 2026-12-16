@@ -145,8 +145,12 @@ export function bindAllocation(){
   for(const el of controls){
     el.onpointerenter=e=>{if(e.pointerType!=='touch')highlight(el.dataset.id)}
     el.onpointerleave=()=>highlight(S.group)
-    el.onfocus=()=>highlight(el.dataset.id)
-    el.onblur=()=>highlight(S.group)
+    // Focus listeners make SVG arcs focusable in Chromium. The matching
+    // category buttons already provide keyboard access to the same filter.
+    if(el.tagName==='BUTTON'){
+      el.onfocus=()=>highlight(el.dataset.id)
+      el.onblur=()=>highlight(S.group)
+    }
   }
   card.onkeydown=e=>{
     if(e.key==='Escape'&&S.group)selectGroup(S.group)
