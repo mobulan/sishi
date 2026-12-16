@@ -119,3 +119,24 @@ func TestPublishedSupplement(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestFundMinutes(t *testing.T) {
+	raw := []byte(`{"result":{"data":{"worth_date":"20240101","networth":null}}}`)
+	none, err := parseFundMinutes(raw, "000001")
+	if err != nil || none.Points == nil || len(none.Points) > 0 || none.Date != "" {
+		t.Fatal(none, err)
+	}
+	if _, err := parseFundMinutes([]byte(`{}`), "000001"); err == nil {
+		t.Fatal("missing payload")
+	}
+	raw = []byte(`{"result":{"data":{"networth":[
+  {"symbol":"000001","pre_date":"2024-01-03","min_time":"10:00","pre_nav":1.1},
+  {"symbol":"000001","pre_date":"2024-01-02","min_time":"15:00","pre_nav":8},
+  {"symbol":"000001","pre_date":"2024-01-03","min_time":"09:30","pre_nav":1,"pre_nav2":0},
+  {"symbol":"000002","pre_date":"2024-01-03","min_time":"10:30","pre_nav":9}
+ ]}}}`)
+	out, err := parseFundMinutes(raw, "000001")
+	if err != nil || out.Date != "2024-01-03" || len(out.Points) != 2 || out.Points[0].Price != 1 || out.Points[1].Time != "10:00" {
+		t.Fatal(out, err)
+	}
+}

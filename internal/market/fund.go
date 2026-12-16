@@ -247,15 +247,20 @@ func (c *Client) fundQuotes(ctx context.Context, codes []string) map[string]Quot
 
 // Sina's intraday estimate is a separate series. Never splice it into the published NAV.
 func (c *Client) fundMinutes(ctx context.Context, code string) (Intraday, error) {
-	out := Intraday{Source: "新浪基金分时估算"}
 	b, e := c.get(ctx, "https://stock.finance.sina.com.cn/fundInfo/api/openapi.php/FdFundService.getEstimateNetworthPic?symbol="+code, "https://finance.sina.com.cn/")
 	if e != nil {
-		return out, e
+		return Intraday{}, e
 	}
+	return parseFundMinutes(b, code)
+}
+
+func parseFundMinutes(b []byte, code string) (Intraday, error) {
+	out := Intraday{Source: "新浪基金分时估算", Points: []Minute{}}
 	var resp struct {
 		Result struct {
 			Data struct {
-				Networth []struct {
+				WorthDate string `json:"worth_date"`
+				Networth  []struct {
 					Symbol, Min_time, Pre_date string
 					Pre_nav, Pre_nav2          json.RawMessage
 				}
@@ -265,8 +270,20 @@ func (c *Client) fundMinutes(ctx context.Context, code string) (Intraday, error)
 	if json.Unmarshal(b, &resp) != nil {
 		return out, errEmpty
 	}
-	for _, v := range resp.Result.Data.Networth {
-		if v.Symbol != code || len(v.Min_time) < 5 || !validDay(v.Pre_date) {
+	data := resp.Result.Data
+	if len(data.Networth) == 0 {
+		if d, err := time.Parse("20060102", data.WorthDate); err == nil && validDay(d.Format(time.DateOnly)) {
+			// Some funds publish a NAV but never provide an intraday estimate.
+			return out, nil
+		}
+	}
+	prices := map[string]float64{}
+	for _, v := range data.Networth {
+		if v.Symbol != code || len(v.Min_time) < 5 || !validDay(v.Pre_date) || v.Pre_date < out.Date {
+			continue
+		}
+		t := v.Min_time[:5]
+		if _, err := time.Parse("15:04", t); err != nil {
 			continue
 		}
 		p := number(string(v.Pre_nav2))
@@ -274,12 +291,23 @@ func (c *Client) fundMinutes(ctx context.Context, code string) (Intraday, error)
 			p = number(string(v.Pre_nav))
 		}
 		if validPrice(p) {
-			out.Date = v.Pre_date
-			out.Points = append(out.Points, Minute{v.Min_time[:5], p})
+			if v.Pre_date > out.Date {
+				clear(prices)
+				out.Date = v.Pre_date
+			}
+			prices[t] = p
 		}
 	}
-	if len(out.Points) == 0 {
+	if len(prices) == 0 {
 		return out, errEmpty
+	}
+	times := make([]string, 0, len(prices))
+	for t := range prices {
+		times = append(times, t)
+	}
+	slices.Sort(times)
+	for _, t := range times {
+		out.Points = append(out.Points, Minute{t, prices[t]})
 	}
 	return out, nil
 }

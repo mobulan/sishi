@@ -166,6 +166,11 @@ async function loadMinutes(a) {
   try {
     const data=await api('minutes?key='+a.key)
     if(!plot.isConnected)return
+    if(!data.points?.length){
+      plot.innerHTML=empty('该标的暂无分时估算，可切换至历史走势')
+      src.textContent='估值沿用最近公布的净值或有效报价。'
+      return
+    }
     plot.innerHTML=lineChart(data.points.map(r=>({d:r.t,p:r.p})),[{label:exchange(a)?'成交价':'估算净值',get:r=>r.p,format:v=>fmt(v,4)}],{size:'detail-plot'})
     src.textContent=data.d+'　'+data.source+(exchange(a)?'':'。分时与首页估算来自不同数据源，数值可能有差异。')
     const {mountCharts}=await import('./charts.mjs')

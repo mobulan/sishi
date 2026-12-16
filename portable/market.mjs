@@ -218,13 +218,26 @@ export async function quoteList(keys) {
   }catch{}
   return out
 }
+export function fundMinutes(data,code){
+  const prices=new Map()
+  let d=''
+  for(const v of data?.networth||[]){
+    const t=v.min_time?.slice(0,5)
+    if(v.symbol!==code||!good(v.pre_date)||v.pre_date<d||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t))continue
+    const p=pos(v.pre_nav2)?+v.pre_nav2:+v.pre_nav
+    if(!pos(p))continue
+    if(d<v.pre_date){prices.clear();d=v.pre_date}
+    prices.set(t,p)
+  }
+  const reported=String(data?.worth_date||'').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3')
+  check(prices.size||(!data?.networth?.length&&good(reported)),'无分时数据')
+  return {d,source:'新浪基金分时估算',points:[...prices.keys()].sort().map(t=>({t,p:prices.get(t)}))}
+}
 export async function minutes(key){
   check(isCode(key),'代码无效')
   if(key.startsWith('f')){
     const doc=await declarations('minutes',key.slice(1))
-    const arr=(doc?.result?.data?.networth||[]).filter(v=>v.symbol===key.slice(1) && good(v.pre_date) && pos(v.pre_nav2||v.pre_nav))
-    check(arr.length,'无分时数据')
-    return {d:arr[0].pre_date,source:'新浪基金分时估算',points:arr.map(p=>({t:p.min_time.slice(0,5),p:+(p.pre_nav2||p.pre_nav)}))}
+    return fundMinutes(doc?.result?.data,key.slice(1))
   }
   const r=(await limited(tx+'minute/query?code='+key)).data[key].data
   return {d:r.date.replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'),source:'腾讯分时成交价',
