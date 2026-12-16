@@ -11,7 +11,7 @@ func (c *Client) Restore(s Series) error {
 	if !ValidKey(s.Key) || len(s.Points) == 0 || len(s.Points) > 30000 || s.Name == "" {
 		return errEmpty
 	}
-	if s.Key[0] == 'f' && s.Kind != "money" && s.Kind != "fund" || s.Key[0] != 'f' && securityType(s.Key) != s.Kind {
+	if s.Key[0] == 'f' && s.Kind != "money" && s.Kind != "fund" || s.Key[0] != 'f' && (s.Kind == "" || historyType(s.Key) != s.Kind) {
 		return errEmpty
 	}
 	var last string

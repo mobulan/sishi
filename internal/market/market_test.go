@@ -47,6 +47,17 @@ func TestFallback(t *testing.T) {
 		t.Fatal(s, e)
 	}
 }
+func TestPriceIndices(t *testing.T) {
+	for _, k := range []string{"sh000300", "sh000905", "sh000016"} {
+		if historyType(k) != "index" || securityType(k) != "" {
+			t.Fatalf("tradable index %s", k)
+		}
+	}
+	if historyType("sh000321") != "" || historyType("sz000300") != "stock" {
+		t.Fatal("unexpected cross-market match")
+	}
+}
+
 func TestLive(t *testing.T) {
 	if os.Getenv("SISHI_LIVE") != "1" {
 		t.Skip("set SISHI_LIVE=1 for public network tests")
@@ -73,6 +84,14 @@ func TestLive(t *testing.T) {
 		hits, e := c.Search(ctx, key[len(key)-6:])
 		if e != nil || len(hits) == 0 {
 			t.Error(key, "search", e)
+		}
+	}
+	for _, k := range []string{"sh000300", "sh000905", "sh000016"} {
+		s, err := c.SeriesFor(ctx, k, "refresh")
+		if err != nil || len(s.Points) < 50 || s.Kind != "index" || s.Warning != "" || s.Points[0].Adjusted != 0 {
+			t.Error(k, "index history", err)
+		} else {
+			t.Log(k, s.Name, len(s.Points), s.Points[len(s.Points)-1].Date)
 		}
 	}
 	t.Log("quotes", c.Quotes(ctx, keys))

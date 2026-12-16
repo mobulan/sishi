@@ -32,6 +32,8 @@ export const cycles = {daily:'每天', weekly:'每周', biweekly:'每两周', mo
 export const uid = () => 's' + [...crypto.getRandomValues(new Uint32Array(3))].map(x=>x.toString(36)).join('')
 export function requireThat(cond, message) { if (!cond) throw new Error(message) }
 export const validNum = (n, min = -1e12, max = 1e12) => Number.isFinite(n) && n >= min && n <= max
+export const indexes = Object.freeze({sh000300:'沪深300',sh000905:'中证500',sh000016:'上证50'})
+export const isIndex = key => Object.hasOwn(indexes,key)
 export const isCode = key => /^(f|sh|sz)\d{6}$/.test(key)
 export const floorStep = (n, step) => units(Math.floor(n / step + 1e-8) * step)
 export const ceilStep = (n, step) => units(Math.ceil(n / step - 1e-8) * step)

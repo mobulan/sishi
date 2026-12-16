@@ -1,5 +1,5 @@
 // Standalone browser adapter. No personal values are passed to a market endpoint.
-import {today, isCode, isDate, validNum, uid, requireThat as check} from '../web/core/base.mjs'
+import {today, isCode, isIndex, isDate, validNum, uid, requireThat as check} from '../web/core/base.mjs'
 import {validateSeries} from '../web/core/validation.mjs'
 
 const tt='https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast'
@@ -132,8 +132,9 @@ async function kline(key,args) {
 }
 async function security(key,old) {
   const unknown=()=>({qfqday:[]})
-  const [raw,latest]=await Promise.all([kline(key,',,2000,'),kline(key,',,640,qfq').catch(unknown)])
-  const info=raw.qt[key],kind=kindOf(key)
+  const kind=isIndex(key)?'index':kindOf(key)
+  const [raw,latest]=await Promise.all([kline(key,',,2000,'),kind==='index'?{}:kline(key,',,640,qfq').catch(unknown)])
+  const info=raw.qt?.[key]
   check(info?.[2]===key.slice(2)&&info?.[1]&&kind,'证券代码不匹配')
   const adj=new Map()
   function index(rows){for(const r of rows||[])if(pos(r[2]))adj.set(r[0],+r[2])}

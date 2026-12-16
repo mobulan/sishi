@@ -1,4 +1,4 @@
-import {requireThat as check, isDate, validNum, isCode, types, actions, cycles, exchange, sum, round, isMultiple, today} from './base.mjs'
+import {requireThat as check, isDate, validNum, isCode, isIndex, types, actions, cycles, exchange, sum, round, isMultiple, today} from './base.mjs'
 
 const idOK = id => typeof id==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id) && !(id in Object.prototype)
 const label = (s, max = 80) => typeof s==='string' && s.trim().length>0 && s.length<=max
@@ -32,7 +32,7 @@ export function validate(book, end = today()) {
   for(const a of book.assets) {
     check(groups.has(a.group) && label(a.name) && Object.hasOwn(types,a.kind), '请检查标的名称、类型或所属类别')
     check(typeof a.key==='string' && !keys.has(a.key) && (a.kind==='manual' ? /^m[\w-]{1,80}$/.test(a.key)
-      : isCode(a.key) && exchange(a)===!a.key.startsWith('f')), a.name+' 的代码与市场不匹配或已添加')
+      : isCode(a.key) && !isIndex(a.key) && exchange(a)===!a.key.startsWith('f')), a.name+' 的代码与市场不匹配或已添加')
     keys.add(a.key)
     check(validNum(a.weight,0,1e6) && validNum(a.step,0.000001,1e6) && validNum(a.min,0,1e9), a.name+' 的交易单位或权重无效')
     check(!exchange(a) || Number.isInteger(a.step) && Number.isInteger(a.qty), '场内数量与每手单位应为整数')
@@ -108,7 +108,7 @@ export function verifyUnits(a, qty, available, selling) {
 
 export function validateSeries(series, key) {
   check(series?.key===key && isCode(key) &&
-    (key.startsWith('f')?['fund','money']:['stock','etf']).includes(series.kind) && Array.isArray(series.points) &&
+    (isIndex(key)?['index']:key.startsWith('f')?['fund','money']:['stock','etf']).includes(series.kind) && Array.isArray(series.points) &&
     series.points.length>0 && series.points.length<=30000, '行情数据格式不符')
   let prev=''
   const max=today()

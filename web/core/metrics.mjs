@@ -1,4 +1,4 @@
-import {days, sum, weekday, requireThat as check, validNum, round} from './base.mjs'
+import {days, sum, weekday, requireThat as check, validNum, round, monthShift, isIndex} from './base.mjs'
 
 export function deviation(values) {
   if(values.length<2) return null
@@ -23,7 +23,7 @@ export function measure(rows, rf=0) {
   let prev=first.nav
   const returns=[]
   for(const r of rows.slice(1)) {
-    if(r.nav>peak){peak=r.nav;peakDate=r.d}
+    if(r.nav>=peak){peak=r.nav;peakDate=r.d}
     const dd=peak>0?r.nav/peak-1:0
     if(dd<maxDD){maxDD=dd;from=peakDate;to=r.d}
     if(r.observed===false || r.estimated)continue
@@ -36,7 +36,30 @@ export function measure(rows, rf=0) {
   const dailyRf=(1+rf)**(1/252)-1
   const sharpe=sd>1e-12?(sum(returns)/n-dailyRf)/sd*Math.sqrt(252):null
   const annual=growth!=null && interval>=30?(1+growth)**(365/interval)-1:null
-  return {n,growth,annual:Number.isFinite(annual)?annual:null,vol,sharpe,maxDD:interval>0?maxDD:null,from,to}
+  const high=from?rows.find(r=>r.d===from).nav:null
+  const recovered=to?rows.find(r=>r.d>to && r.nav>=high*(1-1e-12))?.d:null
+  return {n,growth,annual:Number.isFinite(annual)?annual:null,vol,sharpe,maxDD:interval>0?maxDD:null,from,to,
+    recovered:recovered||null,repairDays:recovered?days(to,recovered):null}
+}
+
+// Overlapping calendar holding periods. Use the first observation on or after
+// maturity, but don't treat a long data gap as another holding period.
+export function rollingReturns(rows, periods=[1,3,6,12,24,36]) {
+  return periods.map(months=>{
+    let n=0,wins=0,total=0,best=-Infinity,worst=Infinity,j=0
+    for(const entry of rows){
+      const due=monthShift(entry.d,months)
+      while(j<rows.length && rows[j].d<due)j++
+      if(j===rows.length)break
+      if(!(entry.nav>0) || days(due,rows[j].d)>14)continue
+      const change=rows[j].nav/entry.nav-1
+      if(!Number.isFinite(change))continue
+      n++;total+=change
+      if(change>1e-12)wins++
+      best=Math.max(best,change);worst=Math.min(worst,change)
+    }
+    return {months,n,wins,average:n?total/n:null,probability:n?wins/n:null,best:n?best:null,worst:n?worst:null}
+  })
 }
 
 // Actual/365 annual money-weighted return. Ambiguous sign changes in the NPV
@@ -146,7 +169,8 @@ function resetWeights(positions,parts,fee) {
 }
 export function simulate(book,market,options={}) {
   const {start,end,rule='threshold',threshold=book.threshold,capital=100000,
-    bps=0,targets=book.groups.map(g=>g.target),rf=book.rf}=options
+    bps=0,targets=book.groups.map(g=>g.target),rf=book.rf,reference='hold'}=options
+  check(validNum(rf,-.5,1),'无风险利率无效')
   check(['threshold','month','quarter','year','none'].includes(rule),'回测规则无效')
   check(validNum(capital,1,1e10) && validNum(bps,0,1000) && validNum(threshold,0,1),'初始资金、交易费率或阈值无效')
   check(targets.length===book.groups.length && targets.every(t=>validNum(t,0,1)) &&
@@ -167,18 +191,34 @@ export function simulate(book,market,options={}) {
       parts.push({...hist,index:i,w:targets[i]*a.weight/denom})
     }
   })
-  const ds=commonDates(parts.filter(p=>!p.idle),start,end)
-  check(ds.length>=3,'共同交易日期不足 3 天，请扩大区间或补齐历史价格')
+  const sessions=commonDates(parts.filter(p=>!p.idle),start,end)
+  check(sessions.length>=3,'共同交易日期不足 3 天，请扩大区间或补齐历史价格')
+  let ds=sessions,levels=null
+  if(reference!=='hold'){
+    const index=market[reference]
+    check(isIndex(reference)&&index?.key===reference&&index.kind==='index','未取得所选指数行情，请刷新或改用持有不动')
+    levels=new Map(index.points.map(p=>[p.d,p.p]))
+    const joint=sessions.filter(d=>levels.has(d))
+    check(joint.length>=3,'组合与指数的共同交易日期不足 3 天，请扩大区间或更换对照')
+    // Clip endpoints only. An index gap must never suppress a portfolio rebalance.
+    ds=sessions.slice(sessions.indexOf(joint[0]),sessions.indexOf(joint.at(-1))+1)
+  }
   const base=parts.map(p=>capital*p.w)
   let positions=base.slice(), fees=0, turnover=0
-  const rows=[],trades=[]
+  const rows=[],trades=[],pnl=parts.map(()=>0)
   for(const [i,d] of ds.entries()) {
     const ratio=(p,ref)=>p.idle?1:p.prices.get(d)/p.prices.get(ref)
     const benchmark=sum(parts.map((p,k)=>base[k]*ratio(p,ds[0])))/capital
     if(i>0) {
-      positions=positions.map((v,k)=>v*ratio(parts[k],ds[i-1]))
+      positions=positions.map((v,k)=>{
+        const next=v*ratio(parts[k],ds[i-1])
+        check(Number.isFinite(next)&&next>=0,'历史价格异常，无法继续回测')
+        pnl[k]+=next-v
+        return next
+      })
       const values=targets.map(()=>0),total=sum(positions)
       parts.forEach((p,k)=>values[p.index]+=positions[k])
+      check(total>0,'组合模拟净值已归零，无法继续回测')
       const drift=Math.max(...values.map((v,k)=>Math.abs(v/total-targets[k])))
       const trigger=rule==='threshold'?drift-threshold>1e-10 : rule!=='none' && boundary(d,rule)!==boundary(ds[i-1],rule)
       if(trigger) {
@@ -194,7 +234,25 @@ export function simulate(book,market,options={}) {
     const total=sum(positions)
     rows.push({d,total,nav:total/capital,benchmark})
   }
-  return {rows,fees,turnover,trades,stats:measure(rows,rf),
+  const final=rows.at(-1).total
+  const attribution=parts.map((p,k)=>({
+    asset:p.a?.id??null,name:p.a?.name||'闲置现金',key:p.a?.key??'',kind:p.a?.kind??'cash',
+    start:p.w,end:positions[k]/final,growth:p.idle?0:p.prices.get(ds.at(-1))/p.prices.get(ds[0])-1,
+    contribution:pnl[k]/capital,pnl:pnl[k]
+  }))
+  let high=0,highRef=0
+  const comparison=[]
+  for(const row of rows) {
+    if(levels&&!levels.has(row.d))continue
+    const ref=levels?levels.get(row.d)/levels.get(ds[0]):row.benchmark
+    high=Math.max(high,row.nav);highRef=Math.max(highRef,ref)
+    comparison.push({d:row.d,nav:row.nav,ref,dd:row.nav/high-1,refDD:ref/highRef-1})
+  }
+  const stats=measure(rows,rf)
+  const compared=levels?measure(comparison,rf):stats
+  const referenceStats=measure(comparison.map(r=>({d:r.d,nav:r.ref})),rf)
+  return {rows,fees,turnover,trades,stats,attribution,comparison,compared,referenceStats,
+    clipped:ds.length!==sessions.length,
     hold:measure(rows.map(r=>({d:r.d,nav:r.benchmark})),rf),
     raw:parts.filter(p=>p.raw).map(p=>p.a.name)}
 }
