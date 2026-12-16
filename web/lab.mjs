@@ -78,7 +78,7 @@ function probability(result){
   const featured=periods.find(p=>p.months===12&&p.n)||periods.findLast(p=>p.n)
   if(!featured)return empty('没有满一个月的持有样本，请扩大回测区间。')
   return `<div class="lab-detail">
-    <p>历史上持有满 <b>${periodLabel(featured.months)}</b> 的 ${fmt(featured.n,0)} 个样本中，有 <b>${fmt(featured.wins,0)}</b> 个取得正收益。</p>
+    <p>持有满 <b>${periodLabel(featured.months)}</b> 的 ${fmt(featured.n,0)} 个历史样本中，<b>${pct(featured.probability,false,1)}</b> 盈利。</p>
     <table class="lab-table horizons">
       <thead><tr><th>持有时长</th><th>平均收益</th><th class="wide-cell">最低收益</th><th class="wide-cell">最高收益</th><th>盈利概率</th></tr></thead>
       <tbody>${periods.map(p=>`<tr>
@@ -87,7 +87,7 @@ function probability(result){
         <td class="wide-cell">${ratio(p.worst)}</td><td class="wide-cell">${ratio(p.best)}</td>
         <td><div class="chance"><span>${p.n?`<i style="width:${p.probability*100}%"></i>`:''}</span><b>${pct(p.probability,false,1)}</b></div></td></tr>`).join('')}
       </tbody></table>
-    <p class="hint">按各观察日的模拟净值滚动计算，样本间可能重叠。持平不算盈利，缺少完整持有期时留空。历史比例不代表未来概率。</p>
+    <p class="hint">滚动样本可能重叠。持平不计盈利，样本不足时留空。历史比例不代表未来概率。</p>
   </div>`
 }
 function attribution(result,o){
