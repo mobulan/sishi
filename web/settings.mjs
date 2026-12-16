@@ -4,12 +4,13 @@ import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {replay} from './core/ledger.mjs'
 import {restoreSeries,compatible} from './core/quotes.mjs'
 import {validate,validateSeries} from './core/validation.mjs'
-import {esc,$,all,act,btn,icon,iconBtn,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
+import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
 function settings() {
   openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
+  <div class="split theme-choices"><b>外观</b>${segment('appearance',[['system','跟随系统'],['light','浅色'],['dark','深色']],document.documentElement.dataset.appearance)}</div>
   <div class="menu">
   ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}

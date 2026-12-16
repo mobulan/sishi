@@ -1,6 +1,6 @@
 import {S,enterPage,setActions,after,load,refresh,closeModal,modal,showError} from './state.mjs'
 import {$,esc,icon,btn,note} from './ui.mjs'
-import {header,navigation,welcome,dashboard} from './dashboard.mjs'
+import {header,navigation,welcome,dashboard,bindAllocation,selectGroup} from './dashboard.mjs'
 import './settings.mjs'
 import './assets.mjs'
 import './rebalance.mjs'
@@ -16,6 +16,7 @@ S.render=()=>{
   $('#dock').innerHTML=S.book?navigation(true):''
   const page=S.book?({home:dashboard,ledger,plans,research}[S.page]||dashboard)():welcome()
   $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.portable?'随身版 · 浏览器本地存储':S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
+  if(S.book&&S.page==='home')bindAllocation()
 }
 setActions({
   close:()=>closeModal(),
@@ -24,7 +25,7 @@ setActions({
   refresh:()=>refresh(true),
   range:id=>{S.range=id;after()},
   metric:id=>{S.metric=id;after()},
-  group:id=>{S.group=S.group===id?'':id;after();$('#holdings').scrollIntoView({block:'nearest',behavior:'smooth'})},
+  group:selectGroup,
   hide:()=>{
     S.hidden=!S.hidden
     try{localStorage.setItem('sishi:hidden',S.hidden)}catch{/* Keep the in-memory setting. */}

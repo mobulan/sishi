@@ -43,7 +43,7 @@ function actual() {
   })
   const list=monthly(rows).reverse()
   const get=drawdown?r=>r.dd:r=>first.nav>0?r.nav/first.nav-1:0
-  const data=[{label:drawdown?'回撤':'区间收益率',get,color:drawdown?'#5276b2':'#08796a',format:v=>pct(v,!drawdown)}]
+  const data=[{label:drawdown?'回撤':'区间收益率',get,color:drawdown?'var(--risk)':'var(--curve)',format:v=>pct(v,!drawdown)}]
   return `<div class="research-grid">
     <section class="card research-plot">
       <div class="split"><h2>${drawdown?'区间回撤':'时间加权收益率'}</h2>
@@ -82,8 +82,8 @@ function matrix() {
     <tbody>${assets.map((a,i)=>`<tr><th><b>${esc(a.name)}</b><small>${esc(code(a))}</small></th>
       ${matrix[i].map(({r,n},j)=>{
         const strength=r==null?0:Math.abs(r)
-        const hue=r<0?'78,112,189':'15,118,93'
-        const css=r==null?'background:#f3f5f4;color:#839089':`background:rgba(${hue},${.065+strength*.89});color:${strength>.63?'white':'#1b3931'}`
+        const hue=r<0?'#365897':'#0d6a54'
+        const css=r==null?'background:var(--soft);color:var(--sub)':`background:color-mix(in srgb,${hue} ${8+strength*92}%,var(--card));color:${strength>.57?'white':'var(--text)'}`
         return `<td><button type="button" style="${css}" ${act('pair',i+'-'+j)} title="${n} 期共同样本"><b>${fmt(r)}</b><small>${n} 期</small></button></td>`
       }).join('')}</tr>`).join('')}</tbody>
     </table></div>
@@ -131,7 +131,7 @@ function backtest() {
         <div class="muted">相差 ${fmt((stats.growth-hold.growth)*100)} 个百分点</div></div>
       ${chartInfo(rows[0],rows.at(-1))}
       ${lineChart(rows,[{label:'模拟组合',get:r=>r.nav-1,format:v=>pct(v,true)},
-        {label:'持有不动',get:r=>r.benchmark-1,color:'#ad8243',dash:true,format:v=>pct(v,true)}],{zero:true,tick:percentTick})}
+        {label:'持有不动',get:r=>r.benchmark-1,color:'var(--baseline)',dash:true,format:v=>pct(v,true)}],{zero:true,tick:percentTick})}
       <div class="legend chart-key"><i></i>模拟组合 ${pct(stats.growth,true)}<i class="dash"></i>持有不动 ${pct(hold.growth,true)}</div>
     </section>
     ${risk(S.book.rf,stats)}

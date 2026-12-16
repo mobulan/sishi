@@ -28,7 +28,7 @@ export function lineChart(rows,series,opts={}) {
 function draw(el,{rows,series,opts}) {
   const w=el.clientWidth,h=el.clientHeight
   if(!w||!h)return
-  const left=opts.hidden?6:(opts.currency ? (w<500?47:64) : (w<500?45:55)),right=w-11,top=15,bottom=h-28
+  const left=opts.hidden?6:(opts.currency ? (w<500?53:70) : (w<500?51:62)),right=w-11,top=15,bottom=h-28
   const width=right-left,height=bottom-top
   const collect=series.flatMap(s=>rows.map(s.get)).filter(Number.isFinite)
   if(!collect.length)return
@@ -48,9 +48,9 @@ function draw(el,{rows,series,opts}) {
     const v=lo+i*step,y=yAt(v)
     let label=opts.tick?opts.tick(v,step):fmt(v,4,0)
     if(opts.currency && Math.abs(v)>=10000)label=fmt(v/10000,2,0)+'万'
-    grid.push(`<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="${Math.abs(v)<1e-9?'#bccac6':'#e1e8e5'}" stroke-dasharray="3.5 4"/>${opts.hidden?'':`<text x="${left-9}" y="${y+4}" text-anchor="end">${esc(label)}</text>`}`)
+    grid.push(`<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="${Math.abs(v)<1e-9?'var(--zero)':'var(--grid)'}" stroke-dasharray="3.5 4"/>${opts.hidden?'':`<text x="${left-9}" y="${y+4}" text-anchor="end">${esc(label)}</text>`}`)
   }
-  const count=Math.min(w<400?4:w<620?5:6,rows.length)
+  const count=Math.min(w<305?3:w<400?4:w<620?5:6,rows.length)
   for(let j=0;j<count;j++) {
     const i=Math.round(j*(rows.length-1)/(count-1))
     const d=rows[i].d
@@ -62,9 +62,9 @@ function draw(el,{rows,series,opts}) {
     const coords=rows.map((r,i)=>[xAt(i),yAt(s.get(r))])
     const first=coords[0],end=coords.at(-1)
     const path=coords.map(([x,y],i)=>i?(s.stair?`H${x}V${y}`:`L${x},${y}`):`M${x},${y}`).join('')
-    const color=s.color||'#08796a'
+    const color=s.color||'var(--curve)'
     const area=k===0 && !opts.noFill?`<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".20"/><stop offset="1" stop-color="${color}" stop-opacity=".012"/></linearGradient></defs><path d="${path}V${bottom}H${first[0]}Z" fill="url(#${gid})"/>`:''
-    return `${area}<path d="${path}" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="${k?1.6:2.15}" ${s.dash?'stroke-dasharray="5 4"':''}/>${!k?`<circle cx="${end[0]}" cy="${end[1]}" r="7" fill="${color}" opacity=".11"/><circle cx="${end[0]}" cy="${end[1]}" r="4.2" fill="${color}" stroke="white" stroke-width="1.8"/>`:''}`
+    return `${area}<path d="${path}" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="${k?1.6:2.15}" ${s.dash?'stroke-dasharray="5 4"':''}/>${!k?`<circle cx="${end[0]}" cy="${end[1]}" r="7" fill="${color}" opacity=".11"/><circle cx="${end[0]}" cy="${end[1]}" r="4.2" fill="${color}" stroke="var(--card)" stroke-width="1.8"/>`:''}`
   })
   el.innerHTML=`<svg width="${w}" height="${h}" aria-hidden="true">${grid.join('')}${paths.join('')}</svg><div class="tracker" hidden></div><div class="chart-tip" hidden></div>`
   const tip=el.querySelector('.chart-tip'),track=el.querySelector('.tracker')
@@ -74,7 +74,7 @@ function draw(el,{rows,series,opts}) {
     const x=xAt(index),row=rows[index]
     track.hidden=false
     track.style.cssText=`left:${x}px;top:${top}px;height:${height}px`
-    track.innerHTML=series.map(s=>`<i style="top:${yAt(s.get(row))-top}px;background:${s.color||'#08796a'}"></i>`).join('')
+    track.innerHTML=series.map(s=>`<i style="top:${yAt(s.get(row))-top}px;background:${s.color||'var(--curve)'}"></i>`).join('')
     tip.innerHTML=`<b>${esc(row.d)}${row.estimated?'　估算':''}</b>`+series.map(s=>{
       const v=s.get(row)
       return `<span>${esc(s.label)} <strong>${s.format?s.format(v):opts.currency?money(v):esc(fmt(v,4))}</strong></span>`
@@ -87,7 +87,8 @@ function draw(el,{rows,series,opts}) {
   const move=e=>show(Math.round((e.clientX-el.getBoundingClientRect().left-left)/width*(rows.length-1)))
   el.onpointermove=move
   el.onpointerdown=move
-  el.onblur=el.onpointerleave=()=>{tip.hidden=track.hidden=true}
+  el.onblur=el.onpointercancel=()=>{tip.hidden=track.hidden=true}
+  el.onpointerleave=e=>{if(e.pointerType!=='touch')el.onblur()}
   el.onkeydown=e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1))}
     if(e.key==='Escape')el.onblur()
@@ -99,18 +100,21 @@ export function spark(values) {
   const min=Math.min(...values),max=Math.max(...values)
   const y=v=>max===min?15:27-(v-min)/(max-min)*24
   const d=values.map((v,i)=>(i?'L':'M')+(i*90/(values.length-1)).toFixed(1)+','+y(v).toFixed(1)).join('')
-  const color=values.at(-1)>values[0]?'#d65b49':values.at(-1)<values[0]?'#168572':'#91a09b'
+  const color=values.at(-1)>values[0]?'var(--gain)':values.at(-1)<values[0]?'var(--loss)':'var(--muted)'
   return `<svg width="92" height="31" class="spark" viewBox="-1 0 92 31" aria-hidden="true"><path d="${d}V31H0Z" fill="${color}" opacity=".065"/><path d="${d}" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" fill="none"/></svg>`
 }
-export function ring(groups) {
+export function ring(groups,selected='') {
   let offset=0
-  const total=groups.reduce((s,g)=>s+g.ratio,0)
-  const gap=groups.filter(g=>g.ratio>0).length>1?0.72:0
+  const active=groups.filter(g=>g.ratio>0)
+  const at=x=>[92+75*Math.sin(2*Math.PI*x),92-75*Math.cos(2*Math.PI*x)].map(v=>v.toFixed(4)).join(' ')
   const arcs=groups.map((g,i)=>{
-    const n=g.ratio*100,trim=Math.min(gap,n*.22)
-    const part=`<circle cx="92" cy="92" r="78" pathLength="100" stroke="${groupColor(i)}" stroke-width="22" stroke-dasharray="${n-trim} ${100-n+trim}" stroke-dashoffset="${-offset-trim/2}" ${act('group',g.id)}><title>${esc(g.name)} ${fmt(g.ratio*100)}%</title></circle>`
-    offset+=n
-    return n>0?part:''
+    if(g.ratio<=0)return ''
+    const gap=Math.min(.009,g.ratio*.2)
+    const start=offset+gap/2
+    offset+=g.ratio
+    const end=offset-gap/2
+    const path=active.length===1?'circle cx="92" cy="92" r="75"':`path d="M ${at(start)} A 75 75 0 ${end-start>.5?1:0} 1 ${at(end)}"`
+    return `<${path} class="ring-arc ${selected===g.id?'is-active':''}" stroke="${groupColor(i)}" ${act('group',g.id)}/>`
   })
-  return `<svg viewBox="0 0 184 184" fill="none" class="ring-chart" aria-hidden="true"><g transform="rotate(-90 92 92)">${total?arcs.join(''):'<circle cx="92" cy="92" r="78" stroke="#426760" stroke-width="22"/>'}</g></svg>`
+  return `<svg viewBox="0 0 184 184" fill="none" stroke-width="22" class="ring-chart ${active.some(g=>g.id===selected)?'has-active':''}" aria-hidden="true">${active.length?arcs.join(''):'<circle cx="92" cy="92" r="75" stroke="var(--line)"/>'}</svg>`
 }

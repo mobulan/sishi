@@ -14,7 +14,9 @@ const css=(await Promise.all(files.map(f=>readFile('web/'+f+'.css','utf8')))).jo
 const icon='data:image/svg+xml;base64,'+ (await readFile('web/icon.svg')).toString('base64')
 const js=(await build({entryPoints:['web/app.mjs'],format:'iife',bundle:true,minify:true,write:false,
   charset:'utf8',target:['es2022'],define:{SISHI_PORTABLE:'true'},legalComments:'none'})).outputFiles[0].text
+const theme=await readFile('web/theme.mjs','utf8')
 const html=(await readFile('web/index.html','utf8')).replaceAll('./icon.svg',icon)
+  .replace('<script src="./theme.mjs"></script>',()=>`<script>${theme}</script>`)
   .replace(/  <link rel="stylesheet".*\n/g,'')
   .replace('</head>',()=>`  <style>${css}</style>\n</head>`)
   .replace('<script type="module" src="./app.mjs"></script>',()=>`<script>${js.replaceAll('./icon.svg',icon).replace(/<\/script/gi,'<\\/script')}</script>`)

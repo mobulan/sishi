@@ -38,9 +38,23 @@ export function showError(err) {
     field.hidden=false
   } else toast(msg,true)
 }
+// A modal can be replaced in place by the next step of a transaction.
+let sheetTop=0
+function lockPage(){
+  sheetTop=window.scrollY
+  document.body.style.top=-sheetTop+'px'
+  document.documentElement.classList.add('sheet-open')
+}
+function unlockPage(){
+  if(!document.documentElement.classList.contains('sheet-open'))return
+  document.documentElement.classList.remove('sheet-open')
+  document.body.style.removeProperty('top')
+  window.scrollTo(0,sheetTop)
+}
 export function closeModal() {
   document.body.append($('#toast'))
   modal().close()
+  unlockPage()
   modal().innerHTML=''
   S.dialog=null
   mountCharts()
@@ -56,7 +70,7 @@ export function openModal(title,body,opts={}) {
     <div class="form-error" role="alert" id="form-error" hidden></div>
     ${opts.ok||opts.footer?`<div class="modal-actions">${opts.footer||''}${opts.ok?`${btn('close','取消','subtle')}<button type="submit" class="btn ${opts.danger?'danger':'primary'}" id="submit">${esc(opts.ok)}</button>`:''}</div>`:''}
   </form>`
-  if(!el.open)el.showModal()
+  if(!el.open){lockPage();el.showModal()}
   const form=$('#active-form')
   form.onsubmit=async e=>{
     e.preventDefault()

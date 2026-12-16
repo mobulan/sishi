@@ -1,6 +1,8 @@
 import {today, round, exchange} from './core/base.mjs'
 
 const paths={
+  moon:'M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z',
+  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
   home:'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
   book:'M6 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M8 3v18 M11 8h6 M11 12h4',
   calendar:'M6 5H4a1 1 0 0 0-1 1v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a1 1 0 0 0-1-1H6 M8 3v4 M16 3v4 M3 10h18 M9 15l2.2 2L15 13',
@@ -69,7 +71,7 @@ export const ratio=(v,signed=true)=>`<span class="${trend(v)}">${pct(v,signed)}<
 export const code=a=>a.kind==='manual'?'手动':a.key.slice(-6)
 export const sourceLabel=a=>exchange(a)?(a.key.startsWith('sh')?'上海':'深圳'):'场外'
 export const short=d=>d?.slice(5).replace('-','/')||'—'
-export const colorList=['#61d8ac','#93bafd','#f1c069','#d0b5eb','#fb918e','#66cde0','#cedc81','#dda784']
+export const colorList=['var(--equity)','var(--bond)','var(--gold)','var(--cash)','#fb918e','#66cde0','#cedc81','#dda784']
 export const groupColor=i=>colorList[i]||`hsl(${i*137.5%360} 58% 72%)`
 export const localTime=()=>new Date(Date.now()+28800000).toISOString().slice(11,16)
 export const amountStat=(label,v,c='')=>`<div class="stat"><span>${label}</span><strong class="${c}">${v}</strong></div>`
