@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {round,sum,assetFor,blankBook} from '../web/core/base.mjs'
 import {replay} from '../web/core/ledger.mjs'
-import {decision,propose,allocate} from '../web/core/strategy.mjs'
+import {decision,propose,allocate,buyFromAmount} from '../web/core/strategy.mjs'
 
 const base='2024-01-01',d='2024-01-02'
 function setup(values,etf=false) {
@@ -93,4 +93,19 @@ test('待核对清单不改变持仓和本金，按实际回单跨日分批确�
   assert.throws(()=>replay({...done,draft:staged.draft},{},{},end),/清单/)
   assert.throws(()=>replay({...staged,assets:[]},{},{},end),/清单/)
   assert.throws(()=>replay(confirmLegs(staged,p,p.events.slice(1)),{},{},d),/余额不足/)
+})
+
+test('含费申购按十进制精确处理半份额边界，场内仍只向下取整手',()=>{
+  const a={kind:'fund',step:.01}
+  for(let cents=101;cents<1500;cents+=2){
+    const expected=(cents+1)/200
+    assert.equal(buyFromAmount(a,cents/100,2).qty,expected)
+    assert.equal(buyFromAmount(a,(cents+11)/100,2,.11).qty,expected)
+  }
+  assert.equal(buyFromAmount(a,1.13,2.000001).qty,.56)
+  assert.equal(buyFromAmount(a,1.13,1.999999).qty,.57)
+  assert.equal(buyFromAmount({...a,step:.001},1.13,2).qty,.565)
+  assert.equal(buyFromAmount({...a,step:.05},1.15,2).qty,.6)
+  assert.equal(buyFromAmount({...a,step:.000001},100,1.000001).qty,99.9999)
+  assert.equal(buyFromAmount({kind:'etf',step:100},399,2).qty,100)
 })
