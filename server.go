@@ -31,7 +31,7 @@ type app struct {
 	share  sharing
 }
 
-const release = "1.0.0"
+const release = "1.1.0"
 
 func respond(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
