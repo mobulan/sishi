@@ -31,6 +31,9 @@ function transact(state,e) {
     // Existing gains belong to the time before this holding joined the book.
     const transferred=round(e.qty*e.price)
     a.flow=round(a.flow+transferred)
+    const i=state.indexes.get(a.group)
+    state.transferGains??=[]
+    state.transferGains[i]=round((state.transferGains[i]||0)+transferred-e.amount,8)
     state.transferred=round(state.transferred+transferred-e.amount)
     return
   }
@@ -206,6 +209,7 @@ export function replay(book,market={},quotes={},end=today()) {
   let todayMarked=false
   for(const [d,slot] of agenda(book,state,market,end)) {
     state.transferred=0
+    state.transferGains=null
     let observed=false, effective=false, estimated=false
     for(const a of state.assets) {
       const i=state.indexes.get(a.group)
@@ -228,6 +232,7 @@ export function replay(book,market={},quotes={},end=today()) {
     const row=tick(state,book,d)
     if(d===book.base && !book.archive.length)for(const a of state.assets)a.pnl=0
     row.preGain=state.transferred
+    if(state.transferGains)row.transferGains=state.transferGains
     row.estimated=estimated
     row.observed=observed || (weekday(d) && (d===book.base || slot.events.length>0 ||
       effective && !state.assets.some(a=>a.qty>0 && a.kind!=='money')))

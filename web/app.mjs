@@ -25,7 +25,12 @@ setActions({
   reload:()=>location.reload(),
   refresh:()=>refresh(true),
   range:id=>{S.range=id;after()},
-  metric:id=>{S.metric=id;after()},
+  metric:id=>{S.metric=id;S.chartGroup='';after()},
+  'chart-group':id=>{
+    S.chartGroup=S.chartGroup===id?'':id
+    after()
+    Array.from(document.querySelectorAll('[data-act="chart-group"]')).find(el=>el.dataset.id===id)?.focus({preventScroll:true})
+  },
   group:selectGroup,
   hide:()=>{
     S.hidden=!S.hidden

@@ -30,9 +30,12 @@ function draw(el,{rows,series,opts}) {
   if(!w||!h)return
   const left=opts.hidden?6:(opts.currency ? (w<500?53:70) : (w<500?51:62)),right=w-11,top=15,bottom=h-28
   const width=right-left,height=bottom-top
-  const collect=series.flatMap(s=>rows.map(s.get)).filter(Number.isFinite)
-  if(!collect.length)return
-  let hi=Math.max(...collect),lo=Math.min(...collect)
+  let hi=-Infinity,lo=Infinity
+  for(const s of series)for(const row of rows){
+    const value=s.get(row)
+    if(Number.isFinite(value)){hi=Math.max(hi,value);lo=Math.min(lo,value)}
+  }
+  if(!Number.isFinite(hi))return
   if(opts.zero) {hi=Math.max(hi,0);lo=Math.min(lo,0)}
   const unit=hi===lo?Math.abs(hi)*0.015||0.02:(hi-lo)/4
   const scale=10**Math.floor(Math.log10(unit))
@@ -59,12 +62,18 @@ function draw(el,{rows,series,opts}) {
   }
   let gid='gradient'+el.dataset.chart
   const paths=series.map((s,k)=>{
-    const coords=rows.map((r,i)=>[xAt(i),yAt(s.get(r))])
+    const coords=[]
+    rows.forEach((r,i)=>{
+      const v=s.get(r)
+      if(Number.isFinite(v))coords.push([xAt(i),yAt(v)])
+    })
+    if(!coords.length)return ''
     const first=coords[0],end=coords.at(-1)
     const path=coords.map(([x,y],i)=>i?(s.stair?`H${x}V${y}`:`L${x},${y}`):`M${x},${y}`).join('')
     const color=s.color||'var(--curve)'
     const area=k===0 && !opts.noFill?`<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".20"/><stop offset="1" stop-color="${color}" stop-opacity=".012"/></linearGradient></defs><path d="${path}V${bottom}H${first[0]}Z" fill="url(#${gid})"/>`:''
-    return `${area}<path d="${path}" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="${k?1.6:2.15}" ${s.dash?'stroke-dasharray="5 4"':''}/>${!k?`<circle cx="${end[0]}" cy="${end[1]}" r="7" fill="${color}" opacity=".11"/><circle cx="${end[0]}" cy="${end[1]}" r="4.2" fill="${color}" stroke="var(--card)" stroke-width="1.8"/>`:''}`
+    const endDot=opts.inspect?coords.length===1||series.length===1:k===0
+    return `${area}<path d="${path}" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="${opts.inspect?2:k?1.6:2.15}" ${s.dash?'stroke-dasharray="5 4"':''}/>${endDot?`<circle cx="${end[0]}" cy="${end[1]}" r="7" fill="${color}" opacity=".11"/><circle cx="${end[0]}" cy="${end[1]}" r="4.2" fill="${color}" stroke="var(--card)" stroke-width="1.8"/>`:''}`
   })
   el.innerHTML=`<svg width="${w}" height="${h}" aria-hidden="true">${grid.join('')}${paths.join('')}</svg><div class="tracker" hidden></div><div class="chart-tip" hidden></div>`
   const tip=el.querySelector('.chart-tip'),track=el.querySelector('.tracker')
@@ -74,7 +83,8 @@ function draw(el,{rows,series,opts}) {
     const x=xAt(index),row=rows[index]
     track.hidden=false
     track.style.cssText=`left:${x}px;top:${top}px;height:${height}px`
-    track.innerHTML=series.map(s=>`<i style="top:${yAt(s.get(row))-top}px;background:${s.color||'var(--curve)'}"></i>`).join('')
+    track.innerHTML=series.filter(s=>Number.isFinite(s.get(row))).map(s=>`<i style="top:${yAt(s.get(row))-top}px;background:${s.color||'var(--curve)'}"></i>`).join('')
+    if(opts.inspect){opts.inspect(el,row);return}
     tip.innerHTML=`<b>${esc(row.d)}${row.estimated?'　估算':''}</b>`+series.map(s=>{
       const v=s.get(row)
       return `<span>${esc(s.label)} <strong>${s.format?s.format(v):opts.currency?money(v):esc(fmt(v,4))}</strong></span>`
@@ -87,7 +97,11 @@ function draw(el,{rows,series,opts}) {
   const move=e=>show(Math.round((e.clientX-el.getBoundingClientRect().left-left)/width*(rows.length-1)))
   el.onpointermove=move
   el.onpointerdown=move
-  el.onblur=el.onpointercancel=()=>{tip.hidden=track.hidden=true}
+  el.onblur=el.onpointercancel=()=>{
+    tip.hidden=track.hidden=true
+    opts.inspect?.(el,rows.at(-1))
+  }
+  opts.inspect?.(el,rows.at(-1))
   el.onpointerleave=e=>{if(e.pointerType!=='touch')el.onblur()}
   el.onkeydown=e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1))}
