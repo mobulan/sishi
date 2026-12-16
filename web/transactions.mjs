@@ -1,6 +1,6 @@
 import {S,setActions,copyBook,openModal,closeModal,confirmBox,save,nextDay,after} from './state.mjs'
 import {actions,today,round,uid,exchange,unit,types,sum,units,requireThat as check} from './core/base.mjs'
-import {external,settlement,replay} from './core/ledger.mjs'
+import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
 import {esc,$,all,act,btn,iconBtn,select,field,input,num,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
@@ -54,12 +54,8 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       function existingBalance(a) {
         if(!a)return 0
         if(!edit && d()===today())return a.qty
-        const b=copyBook()
-        const idx=edit?b.events.findIndex(e=>e.id===edit.id):Infinity
-        b.events=b.events.filter((e,i)=>e.d<d() && e.id!==edit?.id || e.d===d() && i<idx)
-        b.prices=b.prices.filter(p=>p.d<=d())
-        try{return replay(b,S.market,S.quotes,d()).assets.find(x=>x.id===a.id).qty}
-        catch{return a.qty}
+        try{return unitsBefore(S.book,S.market,a.id,d(),edit?.id)}
+        catch{return 0}
       }
       function priceAt(a){
         if(a.kind==='money')return 1
