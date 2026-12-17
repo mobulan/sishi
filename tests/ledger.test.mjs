@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {blankBook, assetFor, schedule, dayOf, isDate} from '../web/core/base.mjs'
+import {categoryReturns} from '../web/core/metrics.mjs'
 import {replay,unitsBefore} from '../web/core/ledger.mjs'
 
 const d0='2024-01-01',d1='2024-01-02',d2='2024-01-03',d3='2024-01-04'
@@ -139,4 +140,102 @@ test('补录历史卖出时按当时实际份额操作，未来待办与后续�
   assert.equal(unitsBefore(b,data,'a',d2),50)
   assert.equal(b.draft.created,d3)
   assert.equal(b.events.length,2)
+})
+
+const closeRate=(actual,expected)=>assert.ok(Number.isFinite(actual)&&Math.abs(actual-expected)<1e-10,actual+' != '+expected)
+test('9 月 1 日卖出 600 份净收 662.94，剩余成本按份额结转，累计盈亏保留已实现部分',()=>{
+  const b=fixture()
+  const d='2025-09-01'
+  b.events=[{...buy,qty:1000,amount:1000,fee:0},{...sell,d,price:1.105,qty:600,fee:.06}]
+  for(const outside of [true,false]){
+    b.events[1].outside=outside
+    const v=replay(b,{}, {},d),a=v.assets[0]
+    assert.equal(v.cash,outside?0:662.94)
+    assert.equal(v.capital,outside?337.06:1000)
+    assert.equal(a.basis,337.06)
+    assert.equal(a.profit,104.94)
+    assert.equal(a.qty,400)
+    assert.equal(a.holdingCost,400)
+    assert.equal(a.holdingProfit,42)
+    closeRate(a.holdingRate,.105)
+  }
+})
+test('转入和期初可单独补剩余成本，旧快照按净投入估算，不改变原表和组合收益',()=>{
+  const b=fixture()
+  Object.assign(b.assets[0],{qty:400,price:1.105,basis:337.06,opening:442})
+  b.archive=[{d:d0,total:442,capital:337.06,v:[442,0,0,0],b:[337.06,0,0,0]}]
+  b.events=[{type:'transfer',asset:'a',id:'t',d:d1,price:1,qty:100,amount:75}]
+  const old=replay(b,data,{},d2)
+  assert.equal(old.assets[0].holdingCost,412.06)
+  assert.equal(old.assets[0].estimatedCost,true)
+  b.assets[0].holdingCost=400
+  b.events[0].holdingCost=100
+  const v=replay(JSON.parse(JSON.stringify(b)),data,{},d2)
+  assert.deepEqual(old.rows,v.rows)
+  assert.equal(v.assets[0].estimatedCost,false)
+  closeRate(v.assets[0].holdingRate,.2)
+  b.events[0].holdingCost=-1
+  assert.throws(()=>replay(b,data,{},d2),/持有成本/)
+  b.events[0].holdingCost=100
+  b.assets[0].holdingCost=1.001
+  assert.throws(()=>replay(b,data,{},d2),/持有成本/)
+})
+test('含费买入按平均成本结转，现金分红、清仓再买不把历史收益混入新持仓',()=>{
+  const b=fixture()
+  b.events=[buy,{...buy,id:'second',price:1.2,amount:121,d:d2},sell,
+    {type:'dividend',asset:'a',d:d2,id:'div',amount:3}]
+  const a=replay(b,data,{},d2).assets[0]
+  assert.equal(a.holdingCost,166.5)
+  closeRate(a.holdingRate,13.5/166.5)
+  b.events.push({...sell,id:'all',qty:150})
+  const flat=replay(b,data,{},d2).assets[0]
+  assert.equal(flat.holdingCost,0)
+  assert.equal(flat.holdingRate,null)
+  b.events.push({...buy,id:'again',d:d3,price:1.5,amount:151})
+  closeRate(replay(b,data,{},d3).assets[0].holdingRate,-1/151)
+})
+
+test('分类收益率按范围归零，申赎扣费，空仓保留结果，再买延续收益',()=>{
+  const b=fixture()
+  b.events=[buy,{...sell,qty:100},{...buy,id:'again',d:d3,amount:150,fee:0,price:1.5}]
+  const {rows}=replay(b,data,{},d3)
+  const series=categoryReturns(rows)
+  assert.deepEqual(series[0].rates,[null,null,null,null])
+  closeRate(series[1].rates[0],100/101-1)
+  closeRate(series[2].rates[0],119/101-1)
+  closeRate(series[3].rates[0],119/101-1)
+  assert.equal(series[2].rates[3],0)
+  const recent=categoryReturns(rows.slice(1))
+  assert.equal(recent[0].rates[0],0)
+  closeRate(recent[1].rates[0],.19)
+  assert.equal(categoryReturns(rows.slice(2))[0].rates[0],null)
+})
+test('分类收益率合并同类标的，排除转入前浮盈、调仓与存取，保留分红及现金利息',()=>{
+  const b=fixture()
+  Object.assign(b.assets[0],{qty:100,price:1,basis:100})
+  b.assets.push({...b.assets[0],id:'other',key:'f000002',name:'同类基金'})
+  b.cash=100
+  b.events=[
+    {id:'t',type:'transfer',d:d1,asset:'a',qty:100,price:1,amount:70},
+    {id:'d',type:'deposit',d:d1,amount:100},
+    {id:'w',type:'withdraw',d:d2,amount:50},
+    {id:'c',type:'dividend',d:d2,asset:'a',amount:5},
+    {id:'i',type:'interest',d:d2,amount:2},
+    {...sell,fee:0}
+  ]
+  const {rows}=replay(b,{f000001:{kind:'fund',points:[{d:d1,p:1},{d:d2,p:1.2}]}}, {},d2)
+  const series=categoryReturns(rows)
+  assert.deepEqual(series[1].rates,[0,null,null,0])
+  closeRate(series[2].rates[0],45/300)
+  closeRate(series[2].rates[3],2/200)
+})
+test('分类收益率支持旧快照和中途增加类别，不把调入本金当收益',()=>{
+  const series=categoryReturns([
+    {d:d0,v:[100],b:[80]},
+    {d:d1,v:[210,50],b:[180,50]},
+    {d:d2,v:[231,45],b:[180,50]}
+  ])
+  closeRate(series[2].rates[0],.21)
+  assert.equal(series[1].rates[1],0)
+  closeRate(series[2].rates[1],-.1)
 })

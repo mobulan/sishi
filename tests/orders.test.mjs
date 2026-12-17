@@ -56,6 +56,21 @@ test('迟到的确认按净值日入账，新份额只参与后续涨跌，扣�
   assert.equal(v.current.pnl,100);assert.equal(v.profit,99)
   assert.throws(()=>confirmOrder(booked,market,order.id),/已处理/)
 })
+test('定投按每期回单费用算份额，含费扣款只计一次，零手续费保持原收益率',()=>{
+  for(const fee of [1,0]){
+    const b=fixture()
+    for(const d of [d0,mon]){
+      const o={...order,id:'o'+d,amount:1000,fee,plan:'plan',period:d,d,navRule:'exact'}
+      b.events=confirmOrder(stageOrder(b,o),market,o.id).events
+    }
+    const v=replay(b,market,{},next),position=v.assets[0]
+    assert.equal(position.qty,fee?1498.5:1500)
+    assert.equal(position.holdingCost,2000)
+    assert.equal(position.holdingProfit,fee?1296.7:1300)
+    assert.equal(position.holdingRate,position.holdingProfit/2000)
+    assert.equal(v.rate,position.holdingRate)
+  }
+})
 test('调仓待办沿用批次编号，只确认一笔，内部余额买入不会重复计本金',()=>{
   const b=fixture()
   b.cash=1400

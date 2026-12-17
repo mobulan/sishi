@@ -11,7 +11,7 @@ let hidden=false
 try {hidden=localStorage.getItem('sishi:hidden')==='true'} catch {/* Local preferences are optional. */}
 export const S={
   portable,book:null, version:'', local:true, damaged:false, market:{}, quotes:{}, view:null,
-  page:'home', range:'all', metric:'growth', hidden,
+  page:'home', range:'all', metric:'growth', chartGroup:'', hidden,
   updated:'', group:'', issues:{}, syncing:false, syncSeq:0, offline:false, writing:false,
   analysis:'actual', statsRange:'all', txFilter:'', txCount:30, demo:false,
   render:()=>{}, actions:{}, dialog:null
@@ -105,7 +105,7 @@ export async function save(next, message='已保存', opts={}) {
     const r=await api('book',{book:next,version:S.version,repair:!!opts.repair})
     S.book=next;S.version=r.version;S.damaged=false;S.view=view
     if(opts.replace || wasEmpty) {
-      S.group='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual';S.backtest=null
+      S.group='';S.chartGroup='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual';S.backtest=null
       if(location.hash)history.replaceState(null,'',location.pathname)
     }
     if(S.group&&!next.groups.some(g=>g.id===S.group))S.group=''
@@ -216,7 +216,7 @@ export async function refreshWaiting(manual=false) {
     }
     recalc();after()
     const due=pendingKeys(S.book,S.market,today(),true)
-    if(keys.some(k=>!due.has(k)))toast('正式净值已更新，请核对买入份额')
+    if(keys.some(k=>!due.has(k)))toast('正式净值已更新，请核对交易待办')
     else if(manual)toast(stale?'暂时无法更新，已保留上次净值':'尚无对应的正式净值')
   }catch(err){showError(err)}
   finally{

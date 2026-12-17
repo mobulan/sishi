@@ -1,6 +1,7 @@
 import {S} from './state.mjs'
-import {buyNotice,draftSummary} from './orders.mjs'
+import {orderNotice,draftSummary} from './orders.mjs'
 import {act,btn,iconBtn,segment,esc,fmt,pct,money,qty,price,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
+import {categoryReturns} from './core/metrics.mjs'
 import {lineChart,spark,ring} from './charts.mjs'
 import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
 
@@ -27,18 +28,45 @@ export function topbar(title,actions='',suffix='') {
 }
 
 export const percentTick=(v,step)=>pct(v,false,Math.abs(step)>=.00999?1:Math.abs(step)>=.001?2:3).replace('.0%','%')
+function categoryChart(rows,groups){
+  const data=categoryReturns(rows)
+  const last=data.at(-1)
+  const series=groups.map((g,i)=>({
+    id:g.id,label:g.name,color:groupColor(i),get:r=>r.rates[i]
+  }))
+  const available=series.filter(s=>Number.isFinite(s.get(last)))
+  const focus=available.find(s=>s.id===S.chartGroup)
+  const inspect=(el,row)=>{
+    const panel=el.closest('.category-chart')
+    panel.querySelector('time').textContent=row.d+(row.estimated?' · 估算':'')
+    panel.querySelectorAll('.category-legend strong').forEach((item,i)=>{
+      const v=row.rates[i]
+      item.textContent=pct(v,true)
+      item.className=trend(v)
+    })
+  }
+  const plot=available.length?lineChart(data,focus?[focus]:available,{
+    zero:true,tick:percentTick,noFill:!focus,inspect
+  }):'<div class="empty chart-empty">所选区间暂无持仓</div>'
+  return `<div class="category-chart">${plot}
+    <div class="category-info"><time>${last.d}${last.estimated?' · 估算':''}</time><span>${focus?'再点一次查看全部':'点选类别单独查看'}</span></div>
+    <div class="category-legend">${series.map(s=>{
+      const value=s.get(last)
+      return `<button type="button" ${act('chart-group',s.id)} aria-pressed="${s===focus}" ${value==null?'disabled':''} style="--swatch:${s.color}">
+        <span><i class="legend-dot"></i>${esc(s.label)}</span><strong class="${trend(value)}">${pct(value,true)}</strong></button>`
+    }).join('')}</div></div>`
+}
 export function performanceChart() {
   const {view:v,metric,hidden}=S
   const rows=subset(v.rows,S.range)
+  if(metric==='groups')return categoryChart(rows,v.groups)
   const start=rows[0].nav
   const main=metric==='value'
-  const profit=metric==='profit'
   const list=main?[{label:'总资产',get:r=>r.total},{label:'净投入',get:r=>r.capital,dash:true,color:'var(--baseline)',stair:true}]
-    :profit?[{label:'累计盈亏',get:r=>r.profit}]
     :[{label:'区间收益率',get:r=>start>0?r.nav/start-1:0,format:v=>pct(v,true)}]
   return lineChart(rows,list,{
-    zero:!main,currency:main||profit,hidden:hidden&&(main||profit),
-    tick:main||profit?v=>fmt(v,0):percentTick,
+    zero:!main,currency:main,hidden:hidden&&main,
+    tick:main?v=>fmt(v,0):percentTick,
     extra:r=>`<span>当日盈亏 <strong>${money(r.pnl,true)}</strong></span>`
   })
 }
@@ -49,7 +77,7 @@ function hero() {
   const estimated=v.current.estimated
   return `<section class="card hero">
   <div class="hero-top"><div class="total-label">总资产（元）${iconBtn('hide',S.hidden?'显示金额':'隐藏金额',S.hidden?'blind':'eye') }${estimated?tag('含估算','pale'):''}</div>
-    ${segment('metric',[['growth','收益率'],['value','总资产'],['profit','盈亏']],S.metric,'mode')}</div>
+    ${segment('metric',[['growth','收益率'],['value','总资产'],['groups','分类收益率']],S.metric,'mode')}</div>
   <div class="big-value">${sensitive(`${num[0]}<small>.${num[1]}</small>`)}</div>
   <div class="hero-stats">
     ${amountStat(estimated?'今日预估盈亏':'今日盈亏',money(flow,true),trend(flow))}
@@ -59,7 +87,7 @@ function hero() {
   </div>
   <div class="chart-main" id="primary-chart">${performanceChart()}</div>
   <div class="chart-strip">
-    <button type="button" class="legend" ${act('method')}>${S.metric==='value'?'<i></i>总资产 <i class="dash"></i>净投入':S.metric==='profit'?'<i></i>累计盈亏':'<i></i>时间加权收益率'}${icon('info',14)}</button>
+    <button type="button" class="legend" ${act('method')}>${S.metric==='value'?'<i></i>总资产 <i class="dash"></i>净投入':S.metric==='groups'?'分类收益计算说明':'<i></i>时间加权收益率'}${icon('info',14)}</button>
     ${ranges('range',S.range)}
   </div></section>`
 }
@@ -117,8 +145,12 @@ export function bindAllocation(){
   for(const el of controls){
     el.onpointerenter=e=>{if(e.pointerType!=='touch')highlight(el.dataset.id)}
     el.onpointerleave=()=>highlight(S.group)
-    el.onfocus=()=>highlight(el.dataset.id)
-    el.onblur=()=>highlight(S.group)
+    // Focus listeners make SVG arcs focusable in Chromium. The matching
+    // category buttons already provide keyboard access to the same filter.
+    if(el.tagName==='BUTTON'){
+      el.onfocus=()=>highlight(el.dataset.id)
+      el.onblur=()=>highlight(S.group)
+    }
   }
   card.onkeydown=e=>{
     if(e.key==='Escape'&&S.group)selectGroup(S.group)
@@ -187,7 +219,7 @@ export function dashboard() {
     btn('record','记一笔','primary desktop','plus'),syncLabel())
   return `${top}
     ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
-    ${buyNotice('single')}
+    ${orderNotice('single')}
     ${S.book.draft?`<button class="reminder draft-reminder" type="button" ${act('resume-draft')}>${icon('swap')} <span>${short(S.book.draft.created)} 调仓清单 · ${draftSummary()}</span> ${icon('right',16)}</button>`:''}
     <div class="dashboard-grid">${hero()}${allocation()}</div>
     ${holdings()}`

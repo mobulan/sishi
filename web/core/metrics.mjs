@@ -15,6 +15,29 @@ export function pearson(xs,ys) {
   }
   return xx*yy>1e-40?Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy))):null
 }
+// Category basis changes include transfers between categories as well as
+// external flows. A transferred holding enters at market value, not book cost.
+export function categoryReturns(rows) {
+  const factors=[]
+  return rows.map((row,n)=>{
+    const prev=rows[n-1]
+    const rates=row.v.map((value,i)=>{
+      const opening=prev?.v[i]??0
+      if(!opening&&!value&&factors[i]==null)return null
+      factors[i]??=1
+      if(prev){
+        const flow=round(row.b[i]-(prev.b[i]??0)+(row.transferGains?.[i]??0))
+        const gain=round(value-opening-flow)
+        // On first purchase there is no previous balance to charge fees to.
+        const base=opening||flow
+        if(base>0)factors[i]*=1+gain/base
+      }
+      return factors[i]-1
+    })
+    return {d:row.d,estimated:row.estimated,rates}
+  })
+}
+
 export function measure(rows, rf=0) {
   if(!rows.length) return {n:0,growth:null,annual:null,vol:null,sharpe:null,maxDD:null}
   const first=rows[0], last=rows.at(-1), interval=days(first.d,last.d)

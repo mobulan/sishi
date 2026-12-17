@@ -3,6 +3,9 @@ import {requireThat as check, isDate, validNum, isCode, isIndex, types, actions,
 const idOK = id => typeof id==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id) && !(id in Object.prototype)
 const label = (s, max = 80) => typeof s==='string' && s.trim().length>0 && s.length<=max
 const amount = x => validNum(x,0.01) && round(x)===x
+function checkHoldingCost(item){
+  if(item.holdingCost!=null)check(item.qty>0 && amount(item.holdingCost),'持有成本须对应已有份额，金额为正且最多两位小数')
+}
 
 function ids(arr, n, name) {
   check(Array.isArray(arr) && arr.length<=n, name+'列表缺失或过长')
@@ -37,6 +40,7 @@ export function validate(book, end = today()) {
     check(validNum(a.weight,0,1e6) && validNum(a.step,0.000001,1e6) && validNum(a.min,0,1e9), a.name+' 的交易单位或权重无效')
     check(!exchange(a) || Number.isInteger(a.step) && Number.isInteger(a.qty), '场内数量与每手单位应为整数')
     check(validNum(a.qty,0) && validNum(a.price,0,1e8) && validNum(a.basis) && (!a.qty || a.price>0), a.name+' 的期初份额、价格或本金无效')
+    checkHoldingCost(a)
     check((a.opening==null || validNum(a.opening,0)) && (!a.pending || validNum(a.opening,0)), '待核对市值无效')
     check(!a.inferred || validNum(a.opening,0),'原始持仓市值缺失')
     check(a.kind!=='money' || !a.qty || a.price===1, '货币基金按面值 1 元计价')
@@ -54,14 +58,23 @@ export function validate(book, end = today()) {
   const periods=new Set()
   const orders=book.pendingBuys===undefined?[]:book.pendingBuys
   const orderIDs=ids(orders,5000,'买入待办')
+  const sells=book.pendingSells===undefined?[]:book.pendingSells
+  for(const id of ids(sells,5000,'卖出待办')){
+    check(!orderIDs.has(id),'买卖待办编号重复')
+    orderIDs.add(id)
+  }
   const eligible=new Set(book.assets.filter(a=>a.kind==='fund'&&!a.pending).map(a=>a.id))
   const rules=['exact','before','after']
-  for(const o of orders){
-    check(!eventIDs.has(o.id)&&eligible.has(o.asset)&&!o.batch&&o.type==='buy'&&
+  for(const list of [orders,sells])for(const o of list){
+    const selling=list===sells
+    check(!eventIDs.has(o.id)&&eligible.has(o.asset)&&!o.batch&&
       isDate(o.d)&&o.d>=book.base&&(!last||o.d>last)&&(o.navRule==='exact'||o.d<=today())&&rules.includes(o.navRule)&&
-      amount(o.amount)&&validNum(o.fee,0)&&round(o.fee)===o.fee&&o.fee<o.amount&&
-      typeof o.outside==='boolean'&&o.price==null&&o.qty==null&&
-      (o.note==null||typeof o.note==='string'&&o.note.length<=300),'买入待办的标的、日期或金额无效')
+      validNum(o.fee,0)&&round(o.fee)===o.fee&&
+      typeof o.outside==='boolean'&&o.price==null&&
+      (o.note==null||typeof o.note==='string'&&o.note.length<=300),selling?'卖出待办的标的、日期或手续费无效':'买入待办的标的、日期或金额无效')
+    if(selling){
+      check(o.type==='sell'&&o.plan==null&&o.period==null&&o.amount==null&&validNum(o.qty,.000001)&&round(o.qty,6)===o.qty,'卖出待办的数量或类型无效')
+    }else check(o.type==='buy'&&amount(o.amount)&&o.fee<o.amount&&o.qty==null,'买入待办金额或类型无效')
     if(o.plan!=null||o.period!=null){
       const key=o.plan+'/'+o.period
       check(idOK(o.plan)&&isDate(o.period)&&o.period<=o.d&&!periods.has(key),'定投期次已处理或日期无效')
@@ -73,7 +86,7 @@ export function validate(book, end = today()) {
     const pendingIDs=ids(staged,302,'待核对清单')
     check(isDate(book.draft.created) && book.draft.created<=end && staged.length>0 &&
       [...pendingIDs].every(id=>!eventIDs.has(id)&&!orderIDs.has(id)) &&
-      staged.every(e=>(e.navRule==null||e.type==='buy'&&eligible.has(e.asset)&&rules.includes(e.navRule))&&idOK(e.batch) && e.batch===staged[0].batch && !e.plan && !e.outside &&
+      staged.every(e=>(e.navRule==null||['sell','buy'].includes(e.type)&&eligible.has(e.asset)&&rules.includes(e.navRule))&&idOK(e.batch) && e.batch===staged[0].batch && !e.plan && !e.outside &&
         ['deposit','withdraw','buy','sell'].includes(e.type) && (e.type==='buy'||e.type==='sell'?assets.has(e.asset):!e.asset)),
       '待核对清单无效或已经记账')
   }
@@ -91,7 +104,10 @@ export function validate(book, end = today()) {
     if(e.type==='skip')continue
     if(!['deposit','withdraw','interest'].includes(e.type)) check(assets.has(e.asset),'该标的还有关联流水，无法删除')
     if(['deposit','withdraw','interest','dividend','buy'].includes(e.type)) check(amount(e.amount),'金额须为正数，最多保留两位小数')
-    if(e.type==='transfer')check(validNum(e.amount,0)&&round(e.amount)===e.amount&&validNum(e.price,0.000001,1e8),'转入的净投入或当日单价无效')
+    if(e.type==='transfer'){
+      check(validNum(e.amount,0)&&round(e.amount)===e.amount&&validNum(e.price,0.000001,1e8),'转入的净投入或当日单价无效')
+      checkHoldingCost(e)
+    }
     if(['transfer','buy','sell','adjust','reinvest'].includes(e.type)) {
       check(validNum(e.qty,e.type==='adjust'?0:0.000001) && round(e.qty,6)===e.qty,'请输入有效份额，最多六位小数')
       if(['buy','sell'].includes(e.type)) {

@@ -121,6 +121,24 @@ svg {vertical-align:middle}
 .stat>span:first-child {font-size:13px;color:var(--sub);font-weight:460}
 .stat strong {font-family:var(--number),var(--sans);font-size:19px;font-weight:600;line-height:1.4;letter-spacing:-.35px;white-space:nowrap}
 .chart-main {flex:1;display:flex;align-items:stretch}
+.category-chart {display:flex;flex-direction:column;min-width:0;width:100%;container-type:inline-size}
+.category-chart .plot {flex:1}
+.category-info {display:flex;align-items:center;justify-content:space-between;margin:10px 0 6px;color:var(--sub);font-size:12px}
+.category-legend {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.category-legend button {min-width:0;flex-wrap:wrap;justify-content:space-between;gap:2px 6px;padding:8px 10px;font-size:13px;border:1px solid transparent;border-radius:10px;background:var(--faint)}
+.category-legend button[aria-pressed=true] {border-color:var(--swatch);background:var(--soft)}
+.category-legend button:disabled {color:var(--muted)}
+.category-legend span {display:flex;align-items:center;gap:6px;text-align:left;overflow-wrap:anywhere}
+.category-legend strong {font:600 14px/1.35 var(--number);overflow-wrap:anywhere}
+@container (max-width:570px) {
+  .category-legend {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .category-legend button {padding:8px;min-height:40px}
+}
+@container (max-width:330px) {
+  .category-legend button {padding:6px;font-size:12px}
+  .category-legend strong {font-size:13px}
+  .category-info {font-size:11px}
+}
 .plot {width:100%;min-height:208px;position:relative;touch-action:pan-y;user-select:none;cursor:crosshair}
 .plot>svg {display:block;position:absolute;inset:0;overflow:visible;animation:appear .32s ease}
 .plot text {font-family:var(--number);font-size:11.5px;fill:var(--sub)}
