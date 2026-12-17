@@ -93,12 +93,13 @@ export async function exchange(config,{base,body,tag}={}) {
     if(!base&&res.status===200)return {bytes:await bounded(res.body,limit),tag:res.tag}
     if(base&&res.status===204)return {}
     throw Error(({401:'请检查 WebDAV 账号与密码',403:'WebDAV 拒绝访问，请检查权限',
-      409:'目录不存在或其他设备刚更新了账本，请核对后重试',413:'同步文件过大',
+      409:'WebDAV 目录读写失败，请检查上级目录是否存在且允许创建子目录',
+      412:'云端账本版本已变化，请重新同步并核对',413:'同步文件过大',
       421:'中转未配置此 WebDAV 地址，请检查 DAV_URL',423:'云端正在写入，请稍后重试。持续出现请检查写入锁',
       429:'请求过于频繁，请稍后重试',503:'WebDAV 暂时繁忙，请稍后重试',507:'云端空间不足'})[res.status]||
       'WebDAV 同步失败（'+res.status+'）')
   } catch(err) {
-    if(err.message==='lock')throw Error('未能释放写入锁，请检查云端 SiShi/writing-v1 目录')
+    if(err.message==='lock')throw Error('未能释放写入锁，请检查云端 SiShi 下的 writing-v1 目录或 writing-v1.lock 文件')
     if(['TimeoutError','AbortError','TypeError'].includes(err.name))throw Error(direct?
       '无法直连，请检查地址、网络和跨域权限（CORS）。服务未允许跨域时可使用个人中转。':
       '无法连接，请检查网络'+(config.relay?'和个人中转地址':''))

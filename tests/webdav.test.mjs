@@ -76,14 +76,54 @@ test('WebDAV 写入期间二次校验云端版本，冲突不覆盖，解锁后�
   const call=opts=>transfer(send,root,auth,opts)
   assert.equal((await call({})).status,404)
   assert.equal((await call({base:'empty',data})).status,204)
-  assert.equal((await call({base:'empty',data})).status,409)
+  assert.equal((await call({base:'empty',data})).status,412)
   assert.equal((await call({tag:'"a"'})).status,304)
   const results=await Promise.all([call({base,data:data.map(()=>1)}),call({base,data:data.map(()=>2)})])
   assert.deepEqual(results.map(r=>r.status).sort(),[204,423])
-  assert.equal((await call({base,data})).status,409)
+  assert.equal((await call({base,data})).status,412)
   const saved=await new Response((await call({})).body).arrayBuffer()
   assert.notEqual(await hash(saved),base)
   assert.equal((await call({base:await hash(saved),data})).status,204)
+})
+test('缺少父目录时 GET 返回 409，创建目录后必须重读，重复建目录成功时用文件互斥',async()=>{
+  const files=new Map(),data=new Uint8Array(100)
+  let folder=false
+  const call=opts=>transfer(async(url,{method,headers,body})=>{
+    const respond=status=>new Response(null,{status})
+    if(method==='GET')return files.has(url)?new Response(files.get(url)):respond(folder?404:409)
+    if(method==='MKCOL'){
+      assert.equal(url,root+'SiShi/')
+      folder=true
+      return respond(201)
+    }
+    if(method==='MOVE'){
+      assert.equal(headers.Overwrite,'F')
+      assert.equal(headers.Destination,root+'SiShi/writing-v1.lock')
+      if(files.has(headers.Destination))return respond(409)
+      files.set(headers.Destination,files.get(url))
+      files.delete(url)
+      return respond(201)
+    }
+    if(method==='DELETE'){files.delete(url);return respond(204)}
+    assert.equal(method,'PUT')
+    if(url.endsWith('ledger-v1.bin'))assert.ok(files.has(root+'SiShi/writing-v1.lock'))
+    files.set(url,body)
+    return respond(201)
+  },root,auth,opts)
+  assert.equal((await call({})).status,404)
+  assert.ok(folder)
+  const results=await Promise.all([call({base:'empty',data}),call({base:'empty',data})])
+  assert.deepEqual(results.map(x=>x.status).sort(),[204,423])
+  assert.deepEqual([...files.keys()],[root+'SiShi/ledger-v1.bin'])
+})
+test('建目录后依旧返回 409 时保留错误，不误判空账本',async()=>{
+  const methods=[]
+  const res=await transfer(async(url,{method})=>{
+    methods.push(method)
+    return new Response(null,{status:method==='GET'?409:405})
+  },root,auth,{})
+  assert.equal(res.status,409)
+  assert.deepEqual(methods,['GET','MKCOL','GET'])
 })
 test('可选中转限制来源、目标和请求头，预检、创建和读取密文',async()=>{
   const send=server(),data=new Uint8Array(100)

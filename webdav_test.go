@@ -13,7 +13,7 @@ import (
 
 func TestDAVBridge(t *testing.T) {
 	var data []byte
-	var locked bool
+	var locked, folder bool
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, password, ok := r.BasicAuth()
 		if !ok || user != "user" || password != "fake" || r.Header.Get("X-Sishi") != "" {
@@ -21,6 +21,11 @@ func TestDAVBridge(t *testing.T) {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "MKCOL /dav/SiShi/":
+			if folder {
+				w.WriteHeader(405)
+				return
+			}
+			folder = true
 			w.WriteHeader(201)
 		case "MKCOL /dav/SiShi/writing-v1/":
 			if locked {
@@ -30,6 +35,10 @@ func TestDAVBridge(t *testing.T) {
 			locked = true
 			w.WriteHeader(201)
 		case "GET /dav/SiShi/ledger-v1.bin":
+			if !folder {
+				w.WriteHeader(409)
+				return
+			}
 			if data == nil {
 				w.WriteHeader(404)
 				return
@@ -80,9 +89,9 @@ func TestDAVBridge(t *testing.T) {
 	request(root, "empty", 204)
 	first := disk.Hash(payload)
 	payload[0] = 2
-	request(root, "empty", 409)
+	request(root, "empty", 412)
 	request(root, first, 204)
-	request(root, first, 409)
+	request(root, first, 412)
 	result := request(root, "", 200)
 	if result.Header().Get("X-Sishi-Tag") != `"abc"` || !bytes.Equal(result.Body.Bytes(), payload) {
 		t.Error("incorrect DAV response")

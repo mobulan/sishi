@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"io"
 	"net/http"
 	"net/url"
@@ -32,6 +33,7 @@ func davError(status int) int {
 
 const davBook = "ledger-v1.bin"
 const davLock = "writing-v1/"
+const davFileLock = "writing-v1.lock"
 const davLimit = 16 << 20
 
 var davBase = regexp.MustCompile("^(empty|[a-f0-9]{64})$")
@@ -54,6 +56,10 @@ func davHandler(client *http.Client) http.HandlerFunc {
 			}
 			req.Header.Set("Authorization", auth)
 			req.Header.Set("Cache-Control", "no-cache")
+			if method == "MOVE" {
+				req.Header.Set("Destination", root+davFileLock)
+				req.Header.Set("Overwrite", "F")
+			}
 			if tag != "" {
 				req.Header.Set("If-None-Match", tag)
 			}
@@ -81,6 +87,16 @@ func davHandler(client *http.Client) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		if base == "" {
 			status, data, tag := call(ctx, "GET", davBook, nil, r.Header.Get("X-Sishi-Tag"))
+			if status == 409 {
+				// A missing parent can produce 409. Only a subsequent 404
+				// permits the client to initialize a new journal.
+				dir, _, _ := call(ctx, "MKCOL", "", nil, "")
+				if dir != 201 && dir != 405 {
+					w.WriteHeader(davError(dir))
+					return
+				}
+				status, data, tag = call(ctx, "GET", davBook, nil, "")
+			}
 			if tag != "" {
 				w.Header().Set("X-Sishi-Tag", tag)
 			}
@@ -95,19 +111,42 @@ func davHandler(client *http.Client) http.HandlerFunc {
 			w.WriteHeader(400)
 			return
 		}
-		if base == "empty" {
-			status, _, _ := call(ctx, "MKCOL", "", nil, "")
-			if status != 201 && status != 405 {
+		remove := func(path string) int {
+			cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			code, _, _ := call(cleanup, "DELETE", path, nil, "")
+			return code
+		}
+		// Servers that report success for duplicate MKCOL cannot lock by
+		// directory creation. Use a file MOVE with Overwrite: F instead.
+		lock := davLock
+		status, _, _ := call(ctx, "MKCOL", "", nil, "")
+		if status == 201 {
+			status, _, _ = call(ctx, "MKCOL", "", nil, "")
+		}
+		switch status {
+		case 201:
+			lock = davFileLock
+			temp := "lock-" + rand.Text() + ".tmp"
+			status, _, _ = call(ctx, "PUT", temp, []byte(rand.Text()), "")
+			if status != 201 {
 				w.WriteHeader(davError(status))
 				return
 			}
-		}
-		// Serialize participating writers even when the provider ignores If-Match.
-		status, _, _ := call(ctx, "MKCOL", davLock, nil, "")
-		if status != 201 {
+			status, _, _ = call(ctx, "MOVE", temp, nil, "")
+			if status != 201 {
+				remove(temp)
+				if status == 409 || status == 412 {
+					status = 423
+				}
+			}
+		case 405:
+			status, _, _ = call(ctx, "MKCOL", lock, nil, "")
 			if status == 405 {
 				status = 423
 			}
+		}
+		if status != 201 {
 			w.WriteHeader(davError(status))
 			return
 		}
@@ -117,7 +156,7 @@ func davHandler(client *http.Client) http.HandlerFunc {
 				return davError(status)
 			}
 			if (status == 404 && base != "empty") || (status == 200 && disk.Hash(old) != base) {
-				return 409
+				return 412
 			}
 			status, _, _ = call(ctx, "PUT", davBook, body, "")
 			if status != 200 && status != 201 && status != 204 {
@@ -131,9 +170,7 @@ func davHandler(client *http.Client) http.HandlerFunc {
 		}
 		status = write()
 		// A closed tab must not strand the lock.
-		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stop()
-		if code, _, _ := call(cleanup, "DELETE", davLock, nil, ""); code != 204 && code != 200 {
+		if code := remove(lock); code != 204 && code != 200 {
 			status = 423
 		}
 		w.WriteHeader(status)
