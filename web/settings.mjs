@@ -2,7 +2,7 @@ import {S,copyBook,setActions,save,openModal,confirmBox,closeModal,toast,showErr
 import {api} from './api.mjs'
 import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {fullBackup,prepareBackup} from './backup.mjs'
-import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
+import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,columnDigits,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
@@ -116,10 +116,11 @@ function sources() {
 function manualPrice(id) {
   const a=S.view.assets.find(x=>x.id===id)
   const previous=S.book.prices.filter(p=>p.asset===id).sort((a,b)=>b.d.localeCompare(a.d))
+  const digits=columnDigits(previous.map(p=>p.p),4)
   openModal('手动报价',`<b>${esc(a.name)}</b>
     <div class="fields">${dateField('d','报价日期') }${num('p','单价（元）',a.price||'','min="0.000001"')}</div>
     ${note('手动价格覆盖同日自动价格。后续有更新日期的行情时，将继续自动计价。')}
-    ${previous.map(p=>`<div class="split"><span>${p.d}　${price(p.p)}</span>${btn('remove-price','移除','link danger-text','',p.d)}</div>`).join('')}`,
+    ${previous.map(p=>`<div class="split"><span>${p.d}　${price(p.p,digits)}</span>${btn('remove-price','移除','link danger-text','',p.d)}</div>`).join('')}`,
   {ok:'保存报价',back:()=>S.actions.asset(id),mount(form){
     form.addEventListener('click',async e=>{
       const el=e.target.closest('[data-act="remove-price"]')

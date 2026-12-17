@@ -1,5 +1,5 @@
 import {S,setActions,after,openModal} from './state.mjs'
-import {esc,btn,icon,iconBtn,segment,amountStat,money,fmt,pct,note,code,empty,csvFile,groupColor,ratio} from './ui.mjs'
+import {esc,btn,icon,iconBtn,segment,amountStat,money,fmt,columnDigits,pct,note,code,empty,csvFile,groupColor,ratio} from './ui.mjs'
 import {lineChart} from './charts.mjs'
 import {percentTick} from './dashboard.mjs'
 import {interval,rules,horizons} from './core/lab.mjs'
@@ -15,7 +15,8 @@ function params(o,ok){
   const groups=custom?o.members:S.book.groups
   const rule=rules.find(([id])=>o.rule===id)?.[1]
   const drift=o.rule==='threshold'?' ±'+fmt(o.threshold*100,4,0)+' 个百分点':''
-  const weight=(g,i)=>`<span class="weight"><i class="legend-dot" style="background:${groupColor(i)}"></i><span>${esc(g.name)}</span><b>${fmt(o.targets[i]*100,3,0)}%</b></span>`
+  const digits=columnDigits(o.targets.map(t=>t*100),0,3)
+  const weight=(g,i)=>`<span class="weight"><i class="legend-dot" style="background:${groupColor(i)}"></i><span>${esc(g.name)}</span><b>${pct(o.targets[i],false,digits)}</b></span>`
   return `<section class="card lab-header">
     <div class="lab-toolbar">
       ${S.book?segment('lab-source',[['current','当前组合'],['custom','自选组合']],o.mode):'<h2>自选组合</h2>'}

@@ -3,7 +3,7 @@ import {today,round,actions,requireThat as check} from './core/base.mjs'
 import {changeOrder,orderList,orderStatus,confirmOrder,pricingRules,checkSale} from './core/orders.mjs'
 import {settlement} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
-import {act,btn,icon,esc,tag,note,fmt,money,qty,price,select,num,dateField,input,$,code} from './ui.mjs'
+import {act,btn,icon,esc,tag,note,fmt,money,qty,price,columnDigits,select,num,dateField,input,$,code} from './ui.mjs'
 
 export const navSelect=rule=>select('navRule','计价方式（北京时间）',pricingRules,rule,'full')
 export const statusOf=(order,asset)=>orderStatus(order,asset,S.market[asset.key])
@@ -48,16 +48,20 @@ export function draftSummary(){
   return counts(items)+(other?' · '+other+' 笔待核对':'')
 }
 
-const principal=o=>o.type==='sell'?qty(o.qty)+' 份':money(o.amount)+' 元'
+const principal=(o,digits)=>o.type==='sell'?qty(o.qty,digits)+' 份':money(o.amount)+' 元'
 const purpose=o=>(o.batch?'调仓':o.plan?'定投':'单笔')+actions[o.type]
 const payment=o=>o.type==='sell'?(o.outside?'转出到银行卡':'留在组合余额'):o.outside?'银行卡直接买入':'使用组合余额'
 function list(scope){
   const items=groupOrders(scope)
   if(items.length===1)return orderDetail(items[0].order.id)
-  const draw=()=>groupOrders(scope).sort((a,b)=>Number(b.status.ready)-Number(a.status.ready)).map(({asset,order:o,status:s})=>`
+  const draw=()=>{
+    const rows=groupOrders(scope).sort((a,b)=>Number(b.status.ready)-Number(a.status.ready))
+    const digits=columnDigits(rows.map(({order,status})=>order.type==='sell'?order.qty:status.qty),2)
+    return rows.map(({asset,order:o,status:s})=>`
     <button type="button" class="order-row" ${act('buy-detail',o.id)}><span><b>${esc(asset.name)}</b>
-      <small>${o.d} · ${purpose(o)}</small></span><span><b>${principal(o)}</b>
-      <small>${s.ready?(o.type==='sell'?'净到账 '+money(s.net)+' 元':qty(s.qty)+' 份')+' · 可确认':s.reason}</small></span>${icon('right',16)}</button>`).join('')
+      <small>${o.d} · ${purpose(o)}</small></span><span><b>${principal(o,digits)}</b>
+      <small>${s.ready?(o.type==='sell'?'净到账 '+money(s.net)+' 元':qty(s.qty,digits)+' 份')+' · 可确认':s.reason}</small></span>${icon('right',16)}</button>`).join('')
+  }
   openModal(listTitle(items),`<div id="waiting-list">${draw()}</div>${note('正式净值公布后自动计算买入份额或卖出净到账。待办未入账，也不会在交易平台下单。')}`,
     {scope,footer:btn('order-refresh','刷新净值','outline','refresh'),onMarket:()=>{$('#waiting-list').innerHTML=draw()}})
 }

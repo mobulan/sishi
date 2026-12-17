@@ -1,4 +1,4 @@
-import {esc,fmt,money,sensitive,groupColor,act} from './ui.mjs'
+import {esc,fmt,columnDigits,money,sensitive,groupColor,act} from './ui.mjs'
 import {clamp} from './core/base.mjs'
 
 let sequence=0
@@ -47,10 +47,12 @@ function draw(el,{rows,series,opts}) {
   const f=n=>Math.round(n*100)/100
   const xAt=i=>f(xy(i,0)[0]),yAt=v=>f(xy(0,v)[1])
   const grid=[]
+  const digits=Math.min(4,columnDigits([step]))
+  const wanDigits=Math.min(2,columnDigits([step/10000]))
   for(let i=0;i<=Math.round((hi-lo)/step);i++){
     const v=lo+i*step,y=yAt(v)
-    let label=opts.tick?opts.tick(v,step):fmt(v,4,0)
-    if(opts.currency && Math.abs(v)>=10000)label=fmt(v/10000,2,0)+'万'
+    let label=opts.tick?opts.tick(v,step):fmt(v,digits)
+    if(opts.currency && Math.abs(v)>=10000)label=fmt(v/10000,wanDigits)+'万'
     grid.push(`<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="${Math.abs(v)<1e-9?'var(--zero)':'var(--grid)'}" stroke-dasharray="3.5 4"/>${opts.hidden?'':`<text x="${left-9}" y="${y+4}" text-anchor="end">${esc(label)}</text>`}`)
   }
   const count=Math.min(w<305?3:w<400?4:w<620?5:6,rows.length)

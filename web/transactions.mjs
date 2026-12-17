@@ -4,7 +4,7 @@ import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
 import {navFund,stageOrder,pricedOrder,ruleAt,checkSale,sellable} from './core/orders.mjs'
 import {orderNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
-import {esc,$,all,act,btn,iconBtn,select,field,input,num,holdingCostInput,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
+import {esc,$,all,act,btn,iconBtn,select,field,input,num,holdingCostInput,dateField,segment,fmt,qty,qtyText,tradeColumns,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
 import {menuEntry} from './settings.mjs'
 
@@ -130,7 +130,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
           preview.innerHTML=!entered&&status.ready?
             `<span>${status.navDate} 正式净值</span><strong>${price(status.price)}</strong>`:orderPreview(status,el.navRule.value)
           if(selling){
-            help.textContent=(S.hidden?'':'可卖 '+fmt(available,6,0)+' 份（已扣除其他待办）。')+
+            help.textContent=(S.hidden?'':'可卖 '+qtyText(available)+' 份（已扣除其他待办）。')+
               (ready?'净到账已扣除手续费，确认后按净值日记账。':'正式净值公布后自动算到账金额，确认前不扣份额。')
             return
           }
@@ -158,7 +158,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         let desc='当前可用余额',value=money(S.view.cash)+' 元'
         let hint=type==='interest'?'现金利息计入收益，不改变净投入。':'存取款只改变可用余额和本金。需要同时分配买卖时，可在首页选择「智能调仓」。'
         if(!cashOnly) {
-          const info=S.hidden?'':'现有 '+fmt(available,6,0)+' '+unit(a)+'。'
+          const info=S.hidden?'':'现有 '+qtyText(available)+' '+unit(a)+'。'
           if(type==='buy'){
             desc='实际扣款'
             value=money(exchange(a)?round(round(count*px)+fee):val('amount'))+' 元'
@@ -236,14 +236,18 @@ function editEvent(id) {
   if(e.batch) {
     const rows=S.book.events.filter(x=>x.batch===e.batch)
     if(rows.length>1)return openModal('调仓记录',`${note('同一调仓清单有 '+rows.length+' 笔关联流水。可修改单笔成交，或整批撤回。')}
-      <div class="stack tight">${rows.map(txRow).join('')}</div>`,{
+      <div class="stack tight">${txRows(rows)}</div>`,{
       footer:btn('undo-batch','撤回整批','link danger-text','trash',e.batch)+btn('edit-one','编辑所选流水','primary','edit',id),
       mount(form){for(const row of all('[data-act="edit-event"]',form))row.dataset.act='edit-one'}
     })
   }
   record(e.type,e.asset,e)
 }
-function txRow(e) {
+function txRows(rows) {
+  const columns=tradeColumns(rows)
+  return rows.map(e=>txRow(e,columns)).join('')
+}
+function txRow(e,columns) {
   const a=assetBy(e.asset)
   const cash=settlement(e)
   const title=a?.name || (e.type==='skip'?'已跳过本期':'可用余额')
@@ -251,7 +255,7 @@ function txRow(e) {
   return `<button class="event-row" type="button" ${act('edit-event',e.id)}>
     <span class="day">${e.d}</span><span>${tag(actions[e.type],['buy','deposit','transfer'].includes(e.type)?'pale':'')}</span>
     <span class="event-main"><b>${esc(title)}</b><small>${esc(info||'手动记录')}</small></span>
-    <span class="tx-count">${e.qty!=null?qty(e.qty)+' '+unit(a):'—'}<small>${e.price?'单价 '+price(e.price):''}</small></span>
+    <span class="tx-count">${e.qty!=null?columns.qty(e.qty)+' '+unit(a):'—'}<small>${e.price?'单价 '+columns.price(e.price):''}</small></span>
     <span class="tx-money"><b>${e.type==='transfer'?money(e.amount):cash?money(cash,true):'—'}</b><small>${e.fee?'费用 '+money(e.fee):e.type==='transfer'?'转入本金':''}</small></span>
     ${icon('right',16)}</button>`
 }
@@ -291,7 +295,7 @@ function eventList(){
   return `<div class="filter-line"><span>共 ${rows.length} 条流水</span>
     ${select('filter','',[['','全部标的'],['cash','仅本金变动'],...assetOptions()],S.txFilter,'filter')}</div>
     ${rows.length?`<div class="event-row row-label"><span>日期</span><span>类型</span><span>标的 / 备注</span><span class="tx-count">份额 / 单价</span><span class="tx-money">金额（元）</span><span></span></div>
-      ${rows.slice(0,S.txCount).map(txRow).join('')}${more(rows.length)}`:
+      ${txRows(rows.slice(0,S.txCount))}${more(rows.length)}`:
       empty(S.txFilter?'当前筛选没有记录':S.book.archive.length?'迁移后还没有新交易':'还没有交易，先记一笔存入或买入',btn('record','记一笔','small-outline','plus'))}
     ${!S.txFilter||S.txFilter==='cash'?inferredFlows():''}`
 }

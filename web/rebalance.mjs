@@ -2,7 +2,7 @@ import {S,copyBook,setActions,openModal,save,nextDay,confirmBox,showError} from 
 import {today,actions,unit,exchange,round,requireThat as check,units} from './core/base.mjs'
 import {replay,settlement} from './core/ledger.mjs'
 import {propose,buyFromAmount,stageDraft,confirmLegs} from './core/strategy.mjs'
-import {esc,$,all,act,btn,icon,segment,num,select,dateField,amountStat,money,price,qty,pct,fmt,note,empty,tag,csvFile,groupColor} from './ui.mjs'
+import {esc,$,all,act,btn,icon,segment,num,select,dateField,amountStat,money,tradeColumns,qty,qtyText,pct,fmt,note,empty,tag,csvFile,groupColor} from './ui.mjs'
 import {assetBy} from './transactions.mjs'
 import {navFund,ruleAt,pricedOrder,checkSale} from './core/orders.mjs'
 import {statusOf,orderDetail,orderPreview,navSelect,datePricing} from './orders.mjs'
@@ -13,7 +13,7 @@ const legStatus=e=>statusOf(e,assetBy(e.asset))
 function plainSheet(p) {
   const rows=p.events.map(e=>{
     const a=e.asset?assetBy(e.asset):null
-    const order=a?(e.type==='buy'&&!exchange(a)?fmt(e.amount)+' 元':fmt(e.qty,6,0)+' '+unit(a)):fmt(e.amount)+' 元'
+    const order=a?(e.type==='buy'&&!exchange(a)?fmt(e.amount)+' 元':qtyText(e.qty)+' '+unit(a)):fmt(e.amount)+' 元'
     const s=p.created&&autoLeg(e)?legStatus(e):null
     return [actions[e.type],a?.name||'可用余额',a?.key.slice(-6)||'',order,
       s?s.price||'':e.price||'',s&&e.type==='sell'?s.net??'':settlement(e),s?s.navDate||'':e.d,
@@ -22,14 +22,15 @@ function plainSheet(p) {
   return [['操作','标的','代码','委托','单价','预计余额变动（元）','计价日期','股数或份额','价格状态'],...rows]
 }
 function draftRows(p) {
+  const columns=tradeColumns(p.events)
   return p.events.map(e=>{
     const a=assetBy(e.asset)
     const buying=e.type==='buy'
-    const primary=!a||buying&&!exchange(a)?money(e.amount)+' 元':qty(e.qty)+' '+unit(a)
-    const secondary=a?buying&&!exchange(a)?'约 '+qty(e.qty)+' 份':'约 '+money(Math.abs(settlement(e)))+' 元':''
+    const primary=!a||buying&&!exchange(a)?money(e.amount)+' 元':columns.qty(e.qty)+' '+unit(a)
+    const secondary=a?buying&&!exchange(a)?'约 '+columns.qty(e.qty)+' 份':'约 '+money(Math.abs(settlement(e)))+' 元':''
     return `<div class="line draft-row">
       ${tag(actions[e.type],buying||e.type==='deposit'?'pale':'sun')}
-      <div><b>${a?esc(a.name):'可用余额'}</b><small>${a?esc(a.key.slice(-6))+'　参考价 '+price(e.price):e.type==='deposit'?'先存入组合，再按清单执行':'核对到账后再取出'}</small></div>
+      <div><b>${a?esc(a.name):'可用余额'}</b><small>${a?esc(a.key.slice(-6))+'　参考价 '+columns.price(e.price):e.type==='deposit'?'先存入组合，再按清单执行':'核对到账后再取出'}</small></div>
       <div><b>${primary}</b><small>${secondary}</small></div>
     </div>`
   }).join('')

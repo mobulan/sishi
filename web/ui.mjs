@@ -77,8 +77,25 @@ export const pct=(v,signed=false,d=2)=>Number.isFinite(v)?(signed?sign(round(v*1
 export const trend=v=>v==null?'':v>0?'up':v<0?'dn':''
 export const sensitive=text=>`<span class="sensitive">${text}</span>`
 export const money=(v,signed=false)=>sensitive((signed?sign(round(v)):'')+fmt(v))
-export const qty=v=>sensitive(fmt(v,6,0))
-export const price=v=>v>0?fmt(v,6,4):'—'
+export const qtyText=(v,min=2)=>fmt(v,6,min)
+export const qty=(v,min=2)=>sensitive(qtyText(v,min))
+export const price=(v,min=4)=>v>0?fmt(v,6,min):'—'
+// Match the precision of the most detailed visible value, ignoring float noise.
+export function columnDigits(values,min=0,max=6) {
+  let digits=min
+  for(const value of values) {
+    if(!Number.isFinite(value))continue
+    const n=round(value,max)
+    while(digits<max && round(n,digits)!==n)digits++
+    if(digits===max)break
+  }
+  return digits
+}
+export function tradeColumns(rows) {
+  const shares=columnDigits(rows.map(r=>r.pending?null:r.qty),2)
+  const prices=columnDigits(rows.map(r=>r.price),4)
+  return {qty:v=>qty(v,shares),price:v=>price(v,prices)}
+}
 export const ratio=(v,signed=true)=>`<span class="${trend(v)}">${pct(v,signed)}</span>`
 export const code=a=>a.kind==='manual'?'手动':a.key.slice(-6)
 export const sourceLabel=a=>exchange(a)?(a.key.startsWith('sh')?'上海':'深圳'):'场外'

@@ -16,7 +16,7 @@
   .hero-stats .stat>span {font-size:12px}
   .tr {grid-template-columns:minmax(184px,1.6fr) 1.25fr 1fr 1fr 1fr 1fr 14px}
   .spark-cell {display:none}
-  .alloc-row {font-size:13px;gap:5px;padding-inline:4px}
+  .alloc-row {font-size:13px;gap:5px;padding-inline:4px;grid-template-columns:minmax(0,1fr) minmax(54px,.92fr) minmax(52px,.85fr) minmax(98px,1.85fr)}
   .alloc-header {font-size:12px}
   .alloc-row>span:first-child {gap:7px}
   .nav {gap:22px}
@@ -142,7 +142,7 @@
   .hero,.allocation {padding-left:13px;padding-right:13px}
   .hero-stats .stat strong {font-size:16px}
   .big-value {font-size:34px}
-  .alloc-row {font-size:13px;gap:5px;padding-inline:3px;grid-template-columns:minmax(0,1fr) 54px 42px minmax(100px,1.8fr)}
+  .alloc-row {font-size:13px;gap:5px;padding-inline:3px;grid-template-columns:minmax(0,1fr) 54px 50px minmax(100px,1.8fr)}
   .alloc-header {font-size:11.5px}
   .alloc-row>span:first-child {gap:4px}
   .section-heading .quiet .ico,.section-heading .count {display:none}

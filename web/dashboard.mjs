@@ -1,6 +1,6 @@
 import {S} from './state.mjs'
 import {orderNotice,draftSummary} from './orders.mjs'
-import {act,btn,iconBtn,segment,esc,fmt,pct,money,qty,price,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
+import {act,btn,iconBtn,segment,esc,fmt,pct,money,tradeColumns,columnDigits,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
 import {categoryReturns} from './core/metrics.mjs'
 import {lineChart,spark,ring} from './charts.mjs'
 import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
@@ -27,7 +27,7 @@ export function topbar(title,actions='',suffix='') {
   return `<div class="page-heading"><div class="page-title"><h1>${esc(title)}</h1>${suffix}</div><div class="actions">${actions}</div></div>`
 }
 
-export const percentTick=(v,step)=>pct(v,false,Math.abs(step)>=.00999?1:Math.abs(step)>=.001?2:3).replace('.0%','%')
+export const percentTick=(v,step)=>pct(v,false,Math.min(3,columnDigits([step*100])))
 function categoryChart(rows,groups){
   const data=categoryReturns(rows)
   const last=data.at(-1)
@@ -117,7 +117,7 @@ function allocation() {
           return `<button type="button" class="alloc-row ${g.triggered?'flag':''} ${g===chosen?'is-active':''}" ${act('group',g.id)}
               style="--swatch:${groupColor(i)};--point:${50+50*g.diff/scale}%"
               aria-label="${esc(g.name)}，${label}，筛选持仓" aria-pressed="${g===chosen}" aria-controls="holdings">
-            <span><i class="legend-dot"></i>${esc(g.name)}</span><b>${total?pct(g.ratio):'—'}</b><span>${fmt(g.target*100,2,0)}%</span>
+            <span><i class="legend-dot"></i>${esc(g.name)}</span><b>${total?pct(g.ratio):'—'}</b><span>${pct(g.target)}</span>
             <span class="deviation"><span class="deviation-rail" aria-hidden="true">${total?'<i></i>':''}</span><b>${deviation}</b></span></button>`
         }).join('')}
         <button type="button" class="deviation-key" ${act('threshold')}><span>← 低配　·　超配 →</span><span>阈值 ±${threshold} 个百分点 ${icon('info',13)}</span></button>
@@ -174,7 +174,7 @@ function trendData(a) {
   if(a.quote) points.push(a.price)
   return points
 }
-export function assetRow(a) {
+export function assetRow(a,columns=tradeColumns([a])) {
   const warning=S.issues[a.key]
   const stale=!a.markDate || a.pending || days(a.markDate,today())>5
   const group=S.book.groups.find(g=>g.id===a.group)
@@ -182,9 +182,9 @@ export function assetRow(a) {
   const day=a.markDate===today() || a.pnl!==0?a.pnl:null
   return `<div class="holding tr" role="button" tabindex="0" ${act('asset',a.id)} aria-label="查看 ${esc(a.name)}">
     <div class="asset-name">${portfolioSymbol(S.book,a.group)}<div><b>${esc(a.name)}</b><small>${esc(code(a))}<i></i>${esc(group.name)}${exchange(a)?'<i></i>场内':''}</small></div></div>
-    <div class="quote-cell"><b>${price(a.price)}</b><small class="${warning||stale?'warning':''}">${esc(info)}</small></div>
+    <div class="quote-cell"><b>${columns.price(a.price)}</b><small class="${warning||stale?'warning':''}">${esc(info)}</small></div>
     <div class="spark-cell">${spark(trendData(a))}</div>
-    <div class="quantity"><b>${a.pending?'—':qty(a.qty)}</b><small>${unit(a)}</small></div>
+    <div class="quantity"><b>${a.pending?'—':columns.qty(a.qty)}</b><small>${unit(a)}</small></div>
     <div class="valuation"><b>${money(a.value)}</b><small>${pct(S.view.total?a.value/S.view.total:null)}</small></div>
     <div class="daily"><b class="${trend(day)}">${money(day,true)}</b><small class="${a.kind!=='money'&&a.markDate===today()?trend(a.change):''}">${a.kind==='money'?'万份计息':a.markDate===today()?pct(a.change,true):'暂无更新'}</small></div>
     <div class="profit"><b class="${trend(a.profit)}">${money(a.profit,true)}</b><small class="${trend(a.profit)}">${pct(a.basis>0?a.profit/a.basis:null,true)}</small></div>
@@ -193,6 +193,7 @@ export function assetRow(a) {
 function holdings() {
   const {book,view:v,group}=S
   const items=v.assets.filter(a=>!group||a.group===group)
+  const columns=tradeColumns(items)
   const pending=book.assets.filter(a=>a.inferred||a.pending).length
   const notices=v.assets.filter(a=>a.notifications.length)
   const showCash=(!group||group===book.cashGroup) && v.cash>0
@@ -208,7 +209,7 @@ function holdings() {
     ${notices.length?note(`${esc(notices.map(a=>a.name).join('、'))} 有未核对的分红或折算，点击持仓查看详情。`,'warn'):''}
     ${items.length?`<div class="tr table-header"><span>标的名称</span><span>价格 / 净值</span><span class="spark-cell">近 30 期走势</span><span class="quantity">持有份额</span><span>持有市值</span><span>今日盈亏</span><span class="profit">累计盈亏</span><span class="open-row"></span></div>
       <div class="mobile-header"><span>持仓标的</span><span>持有市值</span><span>今日盈亏</span></div>
-      ${items.map(assetRow).join('')}`:empty(selected?'这个类别还没有标的':'还没有持仓，添加基金、股票或其他资产',btn('find','搜索并添加','link','search'))}
+      ${items.map(a=>assetRow(a,columns)).join('')}`:empty(selected?'这个类别还没有标的':'还没有持仓，添加基金、股票或其他资产',btn('find','搜索并添加','link','search'))}
     ${showCash?`<button type="button" class="available" ${act('record','withdraw')}>${icon('cash')} 可用余额 <b>${money(v.cash)} 元</b><span>已计入${esc(book.groups.find(g=>g.id===book.cashGroup).name)}占比</span>${icon('right',15)}</button>`:''}
     <div class="card-foot"><span>净值和估算可能有延迟，实际以交易平台为准</span>${btn('sources','行情详情','link')}</div>
   </section>`

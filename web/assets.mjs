@@ -1,7 +1,7 @@
 import {S,copyBook,setActions,save,openModal,confirmBox,showError,requestSeries,modal,nextDay} from './state.mjs'
 import {api} from './api.mjs'
 import {assetFor,categorize,uid,round,today,monthShift,exchange,types,unit,actions} from './core/base.mjs'
-import {esc,$,act,btn,icon,select,input,num,holdingCostInput,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
+import {esc,$,act,btn,icon,select,input,num,holdingCostInput,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,columnDigits,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
 import {bindSearch,searchBox} from './search.mjs'
 import {lineChart} from './charts.mjs'
 
@@ -135,7 +135,8 @@ function detail(id,period='3') {
   const label=moneyFund?'万份收益':exchange(a)?'收盘价':'单位净值'
   const historyChart=()=>lineChart(rows,[{label,get:p=>moneyFund?p.i??0:p.p,format:v=>fmt(v,4)}],{size:'detail-plot'})
   const periods=[...(canMinute?[['now','分时']]:[]),['1','近1月'],['3','近3月'],['12','近1年'],['all','全部']]
-  const trades=S.book.events.filter(e=>e.asset===id&&e.type!=='skip').reverse().sort((x,y)=>y.d.localeCompare(x.d))
+  const trades=S.book.events.filter(e=>e.asset===id&&e.type!=='skip').reverse().sort((x,y)=>y.d.localeCompare(x.d)).slice(0,5)
+  const digits=columnDigits(trades.map(e=>e.qty),2)
   openModal(a.name,`<div class="split"><div class="row-gap">${portfolioSymbol(S.book,a.group)}<div><b>${esc(code(a))}　${esc(titleFor(a))}</b><small class="subtext">${esc(a.source)}　${esc(a.markDate||'无有效行情')} ${esc(a.quote?.t)}</small></div></div>
     ${btn('edit-asset','编辑','small-outline','edit',id)}</div>
     ${a.inferred?`<div class="panel split"><span class="hint">${a.pending?'期初价格缺失':'期初份额由工作簿市值推算'}</span>${btn('calibrate','核对份额','link')}</div>`:''}
@@ -160,7 +161,7 @@ function detail(id,period='3') {
     ${a.notifications.map(n=>note(esc(n.d+' '+n.text)+'，请按平台回单补记现金分红、红利再投或份额校准。','warn')).join('')}
     ${S.issues[a.key]?note(esc(S.issues[a.key]),'warn'):''}
     <div class="split"><h3>交易记录</h3>${btn('asset-record','其他记录','link','plus',id)}</div>
-    ${trades.length?trades.slice(0,5).map(e=>`<div class="split"><span>${e.d}　${actions[e.type]}</span><b>${e.qty!=null?qty(e.qty)+unit(a):money(e.amount)+' 元'}</b></div>`).join(''):`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
+    ${trades.length?trades.map(e=>`<div class="split"><span>${e.d}　${actions[e.type]}</span><b>${e.qty!=null?qty(e.qty,digits)+' '+unit(a):money(e.amount)+' 元'}</b></div>`).join(''):`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
     {size:'medium',footer:`${a.qty?btn('asset-plan','定投','link','calendar',id):btn('asset-transfer','转入持仓','link','download',id)}
     ${a.qty?btn('asset-sell','卖出','outline','sell',id):''}${btn('asset-buy','买入','primary','buy',id)}`,
     mount:form=>{
