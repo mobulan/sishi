@@ -4,7 +4,7 @@ import {get,put} from './storage.mjs'
 import {fullBackup,prepareBackup} from './backup.mjs'
 import {btn,note,input,esc,download,$} from './ui.mjs'
 import {requireThat as check,today} from './core/base.mjs'
-import {credentials,relayURL,setupKey,exchange,hash,bookHash,seal,unseal,direction} from './core/webdav.mjs'
+import {credentials,relayURL,setupKey,exchange,hash,bookHash,seal,unseal,direction,switchDirectory} from './core/webdav.mjs'
 
 const slot=()=>S.portable?'dav:portable':'dav:desktop:'+S.storeID
 const supported=()=>S.local&&!S.damaged&&(!S.portable||location.protocol==='https:'||location.hostname==='127.0.0.1')
@@ -136,13 +136,18 @@ async function settings() {
   const back=S.book?S.actions.settings:undefined
   if(config) {
     if(!problem)success(config)
+    let address=config.root
+    try{address=decodeURI(address)}catch{/* Keep paths with non-UTF-8 escapes as entered. */}
     openModal('WebDAV 同步',`<div class="panel stack"><b>${esc(S.cloudLabel)}</b>
       <span>SiShi / ledger-v1.bin</span>
-      <small style="overflow-wrap:anywhere">${esc(config.root)+(config.relay&&config.relay!=='direct'?'<br>中转 '+esc(config.relay):' · 直连')}</small></div>
+      <small style="overflow-wrap:anywhere">${esc(address)+(config.relay&&config.relay!=='direct'?'<br>中转 '+esc(config.relay):' · 直连')}</small></div>
       ${problem?note(esc(problem),'warn'):''}
       ${note('保存后、打开应用、回到前台和恢复联网时自动同步。关闭应用后暂停。换账号或更换应用密码请先断开。')}
+      ${btn('cloud-directory','更改同步目录','outline')}
       ${btn('cloud-disconnect','断开本机并清除凭据','link danger-text')}`,
-      {ok:'立即同步',back,submit:()=>run({manual:true})})
+      {ok:'立即同步',back,submit:()=>run({manual:true}),mount(form){
+        form.querySelector('[data-act=cloud-directory]').onclick=()=>changeDirectory(config)
+      }})
     return
   }
   openModal('WebDAV 账本同步',`
@@ -169,6 +174,24 @@ async function settings() {
         S.portable?(fd.get('relay')?relayURL(fd.get('relay')):'direct'):null)
       connect.id=crypto.randomUUID()
       return run({manual:true,connect,passphrase})
+    }})
+}
+
+function changeDirectory(config) {
+  openModal('更改同步目录',`
+    ${note('先将 SiShi 文件夹复制到同一服务器的新目录，再填入新目录地址（不含 SiShi）。四时会核对密文，保留本机凭据和账本。其他设备需分别切换。')}
+    ${config.relay&&config.relay!=='direct'?note('请先将个人中转的 DAV_URL 改为新目录。','warn'):''}
+    ${input('url','新 WebDAV 目录地址',config.root,'type="url" required autocapitalize="none"')}`,
+    {ok:'核对并切换',back:settings,submit:async(fd,form)=>{
+      await navigator.locks.request(slot(),async()=>{
+        const current=await get(slot())
+        check(current?.id===config.id&&current?.root===config.root,'其他窗口已更改连接，请重新打开设置')
+        const next=await switchDirectory(current,fd.get('url'))
+        if(!form.isConnected)return
+        await put(slot(),next)
+        success(next)
+      })
+      if(form.isConnected){await settings();toast('已切换同步目录')}
     }})
 }
 

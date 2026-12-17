@@ -1,12 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {directory,transfer,hash} from '../web/core/dav.mjs'
-import {credentials,relayURL,setupKey,unseal,seal,direction} from '../web/core/webdav.mjs'
+import {credentials,relayURL,setupKey,unseal,seal,direction,switchDirectory} from '../web/core/webdav.mjs'
 import {handle} from '../relay/worker.mjs'
 import {blankBook} from '../web/core/base.mjs'
 
 const root='https://example.test:8443/files/alice/'
 const auth='Basic '+btoa('alice:fake')
+test('更改目录仅接受同源且密文完全一致的副本，不复用旧目录的缓存标记',async()=>{
+  const bytes=new Uint8Array([1,2,3])
+  const config={root,revision:await hash(bytes),tag:'old',base:'journal',id:'device'}
+  const target=root+'私人/'
+  let reads=0
+  const read=async next=>{
+    reads++
+    assert.equal(next.tag,null)
+    return {bytes,tag:'new'}
+  }
+  await assert.rejects(switchDirectory(config,'https://other.example/',read),/同一服务器/)
+  assert.equal(reads,0)
+  await assert.rejects(switchDirectory(config,target,async()=>({})),/未找到/)
+  await assert.rejects(switchDirectory(config,target,async()=>({bytes:new Uint8Array([4])})),/不一致/)
+  assert.deepEqual(await switchDirectory(config,target,read),{...config,root:directory(target),tag:'new'})
+  assert.equal(config.tag,'old')
+})
 test('WebDAV 只接受独立 HTTPS 目录，允许非默认端口与子路径',()=>{
   assert.equal(directory(root.slice(0,-1)),root)
   assert.equal(directory(root+'组合/'),root+'%E7%BB%84%E5%90%88/')

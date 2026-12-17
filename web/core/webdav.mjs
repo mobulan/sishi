@@ -8,6 +8,19 @@ const limit=16*1024**2
 const random=n=>crypto.getRandomValues(new Uint8Array(n))
 export const bookHash=book=>book?hash(utf8.encode(JSON.stringify(book))):null
 
+// Reuse the saved credentials only on the same server, and only switch to
+// an exact copy of the last synchronized ciphertext. Never seed a second book.
+export async function switchDirectory(config,value,read=exchange) {
+  const root=directory(value)
+  check(new URL(root).origin===new URL(config.root).origin,'仅可更改同一服务器下的目录。更换服务器请先断开并重新连接')
+  check(root!==config.root,'请填写不同的目录地址')
+  const next={...config,root,tag:null}
+  const {bytes,tag}=await read(next)
+  check(bytes,'新目录下未找到 SiShi/ledger-v1.bin，原连接已保留')
+  check(await hash(bytes)===config.revision,'新目录账本与上次同步版本不一致，已保留原连接。请先核对两端版本')
+  return {...next,tag}
+}
+
 export function relayURL(value) {
   let url
   try{url=new URL(value)}catch{throw Error('请填写自己的 HTTPS 中转地址')}
