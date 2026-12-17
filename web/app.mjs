@@ -2,6 +2,7 @@ import {S,enterPage,setActions,after,load,refresh,refreshWaiting,closeModal,moda
 import {$,esc,icon,btn,note} from './ui.mjs'
 import {header,navigation,welcome,dashboard,bindAllocation,selectGroup} from './dashboard.mjs'
 import './settings.mjs'
+import {startCloud} from './cloud.mjs'
 import './assets.mjs'
 import './rebalance.mjs'
 import {plans} from './plans.mjs'
@@ -54,6 +55,7 @@ window.addEventListener('unhandledrejection',e=>showError(e.reason))
 async function start() {
   try {
     await load(true)
+    startCloud()
     if(location.hash)enterPage(location.hash.slice(1))
   } catch(e) {
     $('#app').innerHTML=`<div class="wrap"><section class="card welcome"><h2>暂时无法连接</h2>${note(esc(e.message),'warn')}${btn('reload','重试','primary','refresh')}</section></div>`

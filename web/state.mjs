@@ -111,6 +111,7 @@ export async function save(next, message='已保存', opts={}) {
     if(S.group&&!next.groups.some(g=>g.id===S.group))S.group=''
     if(modal().open)closeModal()
     after();toast(message)
+    if(!opts.fromCloud)S.onBookSaved?.()
     if(opts.refresh || opts.replace)void refresh(false,true)
   } finally {S.writing=false}
 }
@@ -126,6 +127,7 @@ export async function load(initial=false) {
   }
   S.conflict=false
   S.local=response.local;S.app=response.app;S.version=response.version;S.damaged=response.damaged
+  S.storeID=response.storeID
   S.book=response.book
   try{
     // A historical sale of reinvested cash can depend on distributions. Load

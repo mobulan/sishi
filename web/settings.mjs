@@ -1,9 +1,7 @@
-import {S,copyBook,setActions,save,openModal,confirmBox,closeModal,toast,showError,modal,requestSeries} from './state.mjs'
+import {S,copyBook,setActions,save,openModal,confirmBox,closeModal,toast,showError,modal} from './state.mjs'
 import {api} from './api.mjs'
 import {blankBook,uid,round,today,sum} from './core/base.mjs'
-import {replay} from './core/ledger.mjs'
-import {restoreSeries,compatible} from './core/quotes.mjs'
-import {validate,validateSeries} from './core/validation.mjs'
+import {fullBackup,prepareBackup} from './backup.mjs'
 import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
@@ -16,12 +14,13 @@ function settings() {
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
   ${menuEntry('sources','refresh','行情与手动报价')}
   ${S.local&&!S.portable?menuEntry('share','phone','手机访问','同一局域网内临时连接'):''}
+  ${S.local?menuEntry('cloud','refresh','WebDAV 账本同步',S.cloudLabel||'自动同步同一账本，默认关闭'):''}
   ${menuEntry('backup','download','导出完整备份','包含账本、历史和已缓存的行情')}
   ${menuEntry('csv','book','导出 CSV 明细')}
   ${S.local?menuEntry('previous','clock','恢复历史版本','保留最近 30 次保存前的账本')+menuEntry('restore','upload','导入四时备份')+(S.portable?'':menuEntry('excel','upload','从 Excel 迁移','读取原模板的历史和期初持仓')):''}
   ${menuEntry('method','info','收益口径与使用说明')}
   ${S.local&&!S.portable?menuEntry('exit','power','关闭本机服务','','','danger-text'):''}
-  </div><div class="version">四时 v${esc(S.app)}　${S.portable?'仅存当前浏览器，请定期备份':'数据保存在电脑的 data 目录'}</div>`)
+  </div><div class="version">四时 v${esc(S.app)}　${S.portable?'本地副本在当前浏览器，请定期备份':'数据保存在电脑的 data 目录'}</div>`)
 }
 function targets(create=false) {
   const book=create?blankBook():copyBook()
@@ -110,7 +109,7 @@ function sources() {
     ${S.issues[a.key]?`<small class="warning">${esc(S.issues[a.key])}</small>`:''}</div>
     ${a.kind!=='money'?btn('manual-price','补价','small-outline','',a.id):tag('按日计息')}</div>`).join('')||empty('没有已添加的标的')}</div>
     ${note('开页时补齐历史，交易时段前台约每分钟检查一次报价。估值早于或等于已公布净值日期时不覆盖净值。货币基金按万份收益估算每日再投。')}
-    ${note('行情查询只发送搜索词或代码。交易、金额和份额留在本机。')}`,
+    ${note('行情查询只发送搜索词或代码。不会向行情源发送交易、金额或份额。')}`,
   {footer:btn('refresh-close','重新获取行情','primary','refresh')})
 }
 function manualPrice(id) {
@@ -175,9 +174,7 @@ async function share() {
 }
 
 function backup() {
-  const keys=S.book.assets.map(a=>a.key)
-  const data={format:'sishi-1',createdAt:new Date().toISOString(),book:S.book,
-    market:Object.fromEntries(Object.entries(S.market).filter(([key])=>keys.includes(key)))}
+  const data=fullBackup()
   download('四时备份-'+today()+'.json',JSON.stringify(data))
   toast('已导出含个人持仓的备份，请妥善保管')
 }
@@ -240,18 +237,7 @@ function pickFile(excel=false) {
   }})
 }
 async function previewImport(data,title) {
-  const b=validate(data.book), market={}
-  for(const a of b.assets) {
-    if(a.kind==='manual')continue
-    let local=S.market[a.key]
-    if(!local)try{local=await requestSeries(a.key,'cache')}catch{/* Quote refresh after import. */}
-    if(data.market?.[a.key]) {
-      const s=validateSeries(data.market[a.key],a.key)
-      if(!compatible(a,s))throw new Error(a.name+' 与备份行情类型不一致')
-      market[a.key]=validateSeries(restoreSeries(local,s),a.key)
-    } else if(local && compatible(a,local))market[a.key]=local
-  }
-  const summary=replay(b,market,{})
+  const {book:b,market,summary}=await prepareBackup(data)
   const pending=b.assets.filter(a=>a.pending).length
   openModal(title,`<div class="panel stack"><h3>${esc(b.name)}</h3>
     <div class="fields">${amountStat('期初日期',esc(b.base))}${amountStat('历史快照',b.archive.length+' 条')}
@@ -261,7 +247,7 @@ async function previewImport(data,title) {
     ${amountStat('净投入',money(summary.capital))}${amountStat('按现有报价估值',money(summary.total))}</div></div>
     ${pending?note(pending+' 项缺少期初净值，将暂按原市值保留，导入后请核对。','warn'):''}
     ${b.assets.some(a=>a.inferred)?note('工作簿没有实际份额，已按期初市值推算。请在导入后核对。'):''}
-    ${S.book||S.damaged?note('确认后会替换当前账本，原有文件会在本机保留副本。','warn'):''}`,
+    ${S.book||S.damaged?note('确认后会替换当前账本，原有文件会在本机保留副本。若已开启同步，此修改也会同步到 WebDAV。','warn'):''}`,
     {ok:'确认导入',submit:async()=>{
       const old=S.market,oldQuotes=S.quotes
       S.market=market;S.quotes={}

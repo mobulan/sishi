@@ -31,7 +31,7 @@ type app struct {
 	share  sharing
 }
 
-const release = "1.1.1"
+const release = "1.1.2"
 
 func respond(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -78,7 +78,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 			respond(w, 200, map[string]string{"version": s.Version})
 			return
 		}
-		respond(w, 200, map[string]any{"version": s.Version, "book": s.Book, "local": local, "damaged": e != nil, "app": release})
+		respond(w, 200, map[string]any{"version": s.Version, "book": s.Book, "local": local, "damaged": e != nil, "app": release, "storeID": a.id})
 	})
 	mux.HandleFunc("POST /api/book", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -143,6 +143,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 		respond(w, 200, s)
 	})
 	if local {
+		mux.HandleFunc("POST /api/webdav", webdav)
 		mux.HandleFunc("POST /api/series", func(w http.ResponseWriter, r *http.Request) {
 			var s market.Series
 			if decode(r, &s) != nil || a.prices.Restore(s) != nil {

@@ -237,3 +237,5 @@ footer {justify-content:center;gap:8px;color:var(--sub);font-size:12px;margin:24
 @keyframes appear {from{opacity:.18}to{opacity:1}}
 @keyframes ring-in {from{transform:scale(.93) rotate(-12deg);opacity:.3}to{transform:scale(1) rotate(0deg);opacity:1}}
 @keyframes turn {to{transform:rotate(360deg)}}
+#cloud-status:not([hidden]) {display:flex;margin:12px auto 0;white-space:normal;overflow-wrap:anywhere;max-width:95%;height:auto}
+#cloud-status[hidden] {display:none}

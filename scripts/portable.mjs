@@ -14,8 +14,12 @@ await icons(dir)
 const files=['style','forms','pages','compact','lab']
 const css=(await Promise.all(files.map(f=>readFile('web/'+f+'.css','utf8')))).join('\n')
 const icon='data:image/svg+xml;base64,'+ (await readFile('web/icon.svg')).toString('base64')
+const relay=(await build({entryPoints:['relay/worker.mjs'],format:'esm',bundle:true,write:false,
+  charset:'utf8',target:'es2022'})).outputFiles[0].text
+await writeFile('dist/sishi-webdav-worker.mjs',relay)
 const js=(await build({entryPoints:['web/app.mjs'],format:'iife',bundle:true,minify:true,write:false,
-  charset:'utf8',target:['es2022'],define:{SISHI_PORTABLE:'true',SISHI_RELEASE:JSON.stringify(version)},legalComments:'none'})).outputFiles[0].text
+  charset:'utf8',target:['es2022'],define:{SISHI_PORTABLE:'true',SISHI_RELEASE:JSON.stringify(version),
+    SISHI_RELAY:JSON.stringify(relay)},legalComments:'none'})).outputFiles[0].text
 const theme=await readFile('web/theme.mjs','utf8')
 const html=(await readFile('web/index.html','utf8')).replaceAll('./icon.svg',icon)
   .replace('<script src="./theme.mjs"></script>',()=>`<script>${theme}</script>`)
