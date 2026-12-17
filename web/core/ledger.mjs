@@ -16,6 +16,17 @@ export function external(e) {
   if(e.type==='withdraw'||e.type==='deposit') return cash
   return e.outside && ['buy','sell','dividend'].includes(e.type) ? -cash : 0
 }
+// Remaining cost is independent of net investment. A snapshot alone cannot
+// separate prior sale proceeds into returned cost and realized gains.
+function addCost(a,cost,net) {
+  if(cost==null)a.estimatedCost=true
+  const added=cost??(net>0?net:null)
+  a.holdingCost=a.holdingCost==null||added==null?null:round(a.holdingCost+added,8)
+}
+function resetCost(a){
+  a.holdingCost=0
+  a.estimatedCost=false
+}
 function transact(state,e) {
   if(e.type==='skip') return
   const cash=settlement(e), flow=external(e)
@@ -26,6 +37,7 @@ function transact(state,e) {
     check(a.kind!=='money' || e.price===1,'货币基金面值应为 1')
     if(a.markDate<e.d || !a.price || (a.source==='期初'&&!a.qty)){a.price=e.price;a.markDate=e.d;a.source='转入单价'}
     a.qty=units(a.qty+e.qty)
+    if(a.kind==='fund')addCost(a,e.holdingCost,e.amount)
     a.basis=round(a.basis+e.amount,8)
     state.capital=round(state.capital+e.amount,8)
     // Existing gains belong to the time before this holding joined the book.
@@ -54,7 +66,13 @@ function transact(state,e) {
       a.markDate=e.d
       a.source='成交价'
     }
+    const before=a.qty
     a.qty=units(a.qty+(buying?1:-1)*e.qty)
+    if(a.kind==='fund'){
+      if(buying)addCost(a,e.amount)
+      else if(!a.qty)resetCost(a)
+      else if(a.holdingCost!=null)a.holdingCost=round(a.holdingCost*a.qty/before,8)
+    }
     a.basis=round(a.basis-cash,8)
   } else if(e.type==='dividend') {
     a.basis=round(a.basis-cash,8)
@@ -63,6 +81,7 @@ function transact(state,e) {
     if(exchange(a)) check(Number.isInteger(e.qty),'场内份额应为整数')
     if(e.type==='reinvest') check(a.qty>0,'无持仓时不能记录红利再投')
     a.qty=units(e.type==='adjust' ? e.qty : a.qty+e.qty)
+    if(a.kind==='fund'&&!a.qty)resetCost(a)
     check(!a.qty||a.price>0,'请先补充该日或更早的有效价格')
   }
   state.cash=round(state.cash+cash+(e.outside && !['deposit','withdraw','interest'].includes(e.type)?flow:0))
@@ -71,9 +90,14 @@ function transact(state,e) {
   if(a) a.flow=round(a.flow-cash)
 }
 function position(a,base) {
-  return {...a, markDate:a.price?base:'', source:a.pending?'待核对':'期初',
+  const pos={...a, markDate:a.price?base:'', source:a.pending?'待核对':'期初',
     flow:0, value:0, pnl:0, income:0, lastIncome:'', prevValue:0, prevPrice:null,
     reported:null, published:'', notifications:[]}
+  if(a.kind==='fund'){
+    resetCost(pos)
+    if(a.qty)addCost(pos,a.holdingCost,a.basis)
+  }
+  return pos
 }
 function processMark(a,p,d,base) {
   if (a.pending) return
@@ -249,6 +273,11 @@ export function replay(book,market={},quotes={},end=today()) {
   })
   const theta=sum(groups.map(g=>Math.abs(g.diff)))
   for(const a of state.assets){
+    if(a.kind==='fund'){
+      const cost=a.holdingCost==null?null:round(a.holdingCost)
+      a.holdingProfit=!a.pending&&a.qty&&cost!=null?round(a.value-cost):null
+      a.holdingRate=a.holdingProfit!=null&&cost>0?a.holdingProfit/cost:null
+    }
     a.notifications=a.notifications.filter(n=>!book.events.some(e=>e.asset===a.id && e.d===n.d &&
       ['dividend','reinvest','adjust'].includes(e.type)))
   }

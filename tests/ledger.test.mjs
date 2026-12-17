@@ -143,6 +143,58 @@ test('补录历史卖出时按当时实际份额操作，未来待办与后续�
 })
 
 const closeRate=(actual,expected)=>assert.ok(Number.isFinite(actual)&&Math.abs(actual-expected)<1e-10,actual+' != '+expected)
+test('9 月 1 日卖出 600 份净收 662.94，剩余成本按份额结转，累计盈亏保留已实现部分',()=>{
+  const b=fixture()
+  const d='2025-09-01'
+  b.events=[{...buy,qty:1000,amount:1000,fee:0},{...sell,d,price:1.105,qty:600,fee:.06}]
+  for(const outside of [true,false]){
+    b.events[1].outside=outside
+    const v=replay(b,{}, {},d),a=v.assets[0]
+    assert.equal(v.cash,outside?0:662.94)
+    assert.equal(v.capital,outside?337.06:1000)
+    assert.equal(a.basis,337.06)
+    assert.equal(a.profit,104.94)
+    assert.equal(a.qty,400)
+    assert.equal(a.holdingCost,400)
+    assert.equal(a.holdingProfit,42)
+    closeRate(a.holdingRate,.105)
+  }
+})
+test('转入和期初可单独补剩余成本，旧快照按净投入估算，不改变原表和组合收益',()=>{
+  const b=fixture()
+  Object.assign(b.assets[0],{qty:400,price:1.105,basis:337.06,opening:442})
+  b.archive=[{d:d0,total:442,capital:337.06,v:[442,0,0,0],b:[337.06,0,0,0]}]
+  b.events=[{type:'transfer',asset:'a',id:'t',d:d1,price:1,qty:100,amount:75}]
+  const old=replay(b,data,{},d2)
+  assert.equal(old.assets[0].holdingCost,412.06)
+  assert.equal(old.assets[0].estimatedCost,true)
+  b.assets[0].holdingCost=400
+  b.events[0].holdingCost=100
+  const v=replay(JSON.parse(JSON.stringify(b)),data,{},d2)
+  assert.deepEqual(old.rows,v.rows)
+  assert.equal(v.assets[0].estimatedCost,false)
+  closeRate(v.assets[0].holdingRate,.2)
+  b.events[0].holdingCost=-1
+  assert.throws(()=>replay(b,data,{},d2),/持有成本/)
+  b.events[0].holdingCost=100
+  b.assets[0].holdingCost=1.001
+  assert.throws(()=>replay(b,data,{},d2),/持有成本/)
+})
+test('含费买入按平均成本结转，现金分红、清仓再买不把历史收益混入新持仓',()=>{
+  const b=fixture()
+  b.events=[buy,{...buy,id:'second',price:1.2,amount:121,d:d2},sell,
+    {type:'dividend',asset:'a',d:d2,id:'div',amount:3}]
+  const a=replay(b,data,{},d2).assets[0]
+  assert.equal(a.holdingCost,166.5)
+  closeRate(a.holdingRate,13.5/166.5)
+  b.events.push({...sell,id:'all',qty:150})
+  const flat=replay(b,data,{},d2).assets[0]
+  assert.equal(flat.holdingCost,0)
+  assert.equal(flat.holdingRate,null)
+  b.events.push({...buy,id:'again',d:d3,price:1.5,amount:151})
+  closeRate(replay(b,data,{},d3).assets[0].holdingRate,-1/151)
+})
+
 test('分类收益率按范围归零，申赎扣费，空仓保留结果，再买延续收益',()=>{
   const b=fixture()
   b.events=[buy,{...sell,qty:100},{...buy,id:'again',d:d3,amount:150,fee:0,price:1.5}]

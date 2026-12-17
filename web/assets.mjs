@@ -1,7 +1,7 @@
 import {S,copyBook,setActions,save,openModal,confirmBox,showError,requestSeries,modal,nextDay} from './state.mjs'
 import {api} from './api.mjs'
 import {assetFor,categorize,uid,round,today,monthShift,exchange,types,unit,actions} from './core/base.mjs'
-import {esc,$,act,btn,icon,select,input,num,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
+import {esc,$,act,btn,icon,select,input,num,holdingCostInput,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
 import {bindSearch,searchBox} from './search.mjs'
 import {lineChart} from './charts.mjs'
 
@@ -94,8 +94,10 @@ function assetForm(item,existing=null,back,warning='') {
       <div class="fields">${num('qty','持有'+unit(a)+'数',a.qty||0,'min="0"') }
       ${num('price','期初单价（元）',value||0,'min="0" '+(isMoney?'readonly':''))}
       ${num('basis','期初净投入（元）',a.basis,'','full')}</div>
-      <div class="hint">按期初日期录入，未持有时可全部留为 0。${first?'也可以添加后通过「记一笔」买入。':''}</div>`:
+      <div class="hint">按期初日期录入，未持有时可全部留为 0。净投入填累计含费买入减卖出净到账和现金分红。${first?'也可以添加后通过「记一笔」买入。':''}</div>`:
       note(fromOld?'迁移标的的份额请在「核对期初份额」修改。':'已保留迁移前的历史。添加后可选择「转入持仓」录入已有份额，或记录实际买入。')}
+    ${a.kind==='fund'&&(canOpen||a.qty)?holdingCostInput('期初',a.holdingCost)+
+      '<div class="hint">期初前卖过一部分时，可填 '+book.base+' 剩余份额对应的含费成本。已反映在期初的卖出无需再记。</div>':''}
     ${a.kind==='manual'&&!canOpen?num('manual','当前单价',lookup(a.id)?.price||0,'min="0"'):''}`,
     {ok:existing?'保存修改':'添加标的',back:back||(existing?()=>detail(existing):()=>find(previousQuery)),
       footer:allowRemove?btn('remove-asset','移除标的','link danger-text','trash',a.id):'',
@@ -111,6 +113,8 @@ function assetForm(item,existing=null,back,warning='') {
         a.group=fd.get('group');a.weight=+fd.get('weight');a.step=+fd.get('step')
         a.min=+fd.get('min')||0
         if(canOpen){a.qty=+fd.get('qty');a.price=+fd.get('price');a.basis=+fd.get('basis')}
+        if(fd.get('holdingCost'))a.holdingCost=+fd.get('holdingCost')
+        else delete a.holdingCost
         if(!existing && !book.assets.some(x=>x.id===a.id))book.assets.push(a)
         if(+fd.get('manual')>0) {
           book.prices=book.prices.filter(p=>p.asset!==a.id || p.d!==today())
@@ -140,7 +144,13 @@ function detail(id,period='3') {
       ${amountStat('持有数量（'+unit(a)+'）',a.pending?'—':qty(a.qty))}
       ${amountStat('净投入（元）',money(a.basis))}
       ${amountStat('累计盈亏（元）',money(a.profit,true),trend(a.profit))}
+      ${a.kind==='fund'&&a.qty&&!a.pending?`
+        ${amountStat('持有成本（元）',money(a.holdingCost))}
+        ${amountStat('持有盈亏（元）',money(a.holdingProfit,true),trend(a.holdingProfit))}
+        ${amountStat('持有收益率',pct(a.holdingRate,true),trend(a.holdingRate))}
+        ${amountStat('累计收益率',pct(a.basis>0?a.profit/a.basis:null,true),trend(a.basis>0?a.profit:null))}`:''}
     </div>
+    ${a.kind==='fund'&&a.qty&&!a.pending?`<div class="hint">持有收益率按剩余份额的含费平均成本计算。累计收益率还计入已卖出盈亏和现金分红，以净投入为分母。${a.estimatedCost?'期初或转入成本未填，暂按正净投入估算。可编辑标的或转入流水补填。':''}</div>`:''}
     <div class="split"><div><b>${moneyFund?'万份收益':a.source}　${moneyFund?fmt(a.rate,4):price(a.price)}</b>
     ${a.quote?`<small class="subtext">最近公布 ${price(a.reported)}　${esc(a.published)}</small>`:''}</div>
     ${moneyFund?tag('按 1 元面值计价'):btn('manual-price','手动报价','link','edit',id)}</div>

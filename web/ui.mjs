@@ -48,6 +48,8 @@ export const option=(v,l,current)=>`<option value="${esc(v)}" ${v===current?'sel
 export const field=(name,label,body,cls='')=>`<label class="field ${cls}"><span>${label}</span>${body}</label>`
 export const input=(name,label,value='',attrs='',cls='')=>field(name,label,`<input name="${name}" value="${esc(value)}" ${attrs}>`,cls)
 export const num=(name,label,value='',attrs='',cls='')=>input(name,label,value,`type="number" inputmode="decimal" step="any" required ${attrs}`,cls)
+export const holdingCostInput=(label,value,name='holdingCost')=>input(name,label+'持有成本（总额，元，选填）',value,
+  'type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="留空按净投入估算"','full')
 // Keep the native picker and form validation. A fixed-size face on touch screens
 // prevents iOS's locale-dependent minimum date width from resizing a grid cell.
 export const dateField=(name,label,value=today(),min='',max=today())=>field(name,label,

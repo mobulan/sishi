@@ -4,7 +4,7 @@ import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {replay} from './core/ledger.mjs'
 import {restoreSeries,compatible} from './core/quotes.mjs'
 import {validate,validateSeries} from './core/validation.mjs'
-import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
+import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
@@ -86,12 +86,15 @@ function calibrate() {
       const q=a.qty || (dayPrice?round((a.opening||0)/dayPrice):0)
       return `<div class="panel stack tight"><div class="split"><b>${esc(a.name)}</b>${tag(a.pending?'待补价':a.inferred?'推算值':'已确认',a.inferred?'sun':'pale')}</div>
       <small class="muted">${esc(code(a))}　期初市值 ${money(a.opening??a.qty*a.price)} 元${a.inferred?moneyFund?'　按面值计':'　近 10 次匹配 '+Number(a.matches||0)+' 次':''}</small>
-      <div class="fields">${num('qty-'+a.id,'实际份额',q,'min="0"') }${num('price-'+a.id,'期初单价',dayPrice||'','min="0.000001" '+(moneyFund?'readonly':''))}</div></div>`
+      <div class="fields">${num('qty-'+a.id,'实际份额',q,'min="0"') }${num('price-'+a.id,'期初单价',dayPrice||'','min="0.000001" '+(moneyFund?'readonly':''))}
+      ${(s?.kind||a.kind)==='fund'?holdingCostInput('期初',a.holdingCost,'cost-'+a.id):''}</div></div>`
     }).join('')}</div>
     <label class="checkline"><input type="checkbox" required>我已核对上述期初数据</label>`,
   {ok:'确认份额',submit:async fd=>{
     for(const a of list){
       a.qty=+fd.get('qty-'+a.id);a.price=+fd.get('price-'+a.id)
+      if(fd.get('cost-'+a.id))a.holdingCost=+fd.get('cost-'+a.id)
+      else delete a.holdingCost
       if(a.pending && S.market[a.key])a.kind=S.market[a.key].kind
       a.pending=false;a.inferred=false
     }
@@ -137,6 +140,7 @@ function method() {
   openModal('收益口径与使用说明',`<div class="prose">
     <h3>日常只记资金和成交</h3><p>净值按持有份额自动计算。银行卡直接买入、卖出直接取现，选择外部资金即可同时记录本金。用组合可用余额交易时，只在转入转出时改动本金。现金类的货币基金需要赎回后才能作为余额使用。</p>
     <h3>净投入与盈亏</h3><p>总资产减去净投入等于累计盈亏。首页累计收益率沿用 Excel 的盈亏除以净投入口径。单只标的以含费买入额减去卖出净回款及现金分红记净投入。净投入不为正时不计算这个比率。</p>
+    <h3>场外基金持有收益率</h3><p>点开持仓可查看剩余份额的盈亏与收益率。买入按含费扣款增加成本，部分卖出按卖出份额占比结转成本，清仓后重新计算。现金分红和已卖出盈亏只计入累计盈亏。红利再投增加份额，成本总额不变。若期初或转入时已有卖出，可按回单补填当时剩余份额的持有成本。</p>
     <h3>时间加权收益率</h3><p>假设资金在日末进出，每日先从资产变化中扣除净入金，再除以上次市值，按日复合。图表按区间起点归零。旧记录按相邻快照的本金变化近似推算。与首页的累计收益率通常不同。</p>
     <h3>分类收益率</h3><p>按所选区间分别计算各类资产的时间加权收益率。同类标的合并计算，现金类含组合余额。剔除存取、买卖和转入资金的影响，保留分红、利息和手续费。首次建仓以前显示空缺，清仓后沿用已有收益率。历史快照按各类本金变化估算。</p>
     <h3>场外卖出待办</h3><p>填写卖出日期和份额。正式净值公布后，按份额乘净值计算赎回总额，扣除手续费后得到净到账。核对费用和资金去向后再确认。调仓清单里的场外卖出也可以逐笔确认。</p>

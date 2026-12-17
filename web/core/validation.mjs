@@ -3,6 +3,9 @@ import {requireThat as check, isDate, validNum, isCode, isIndex, types, actions,
 const idOK = id => typeof id==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id) && !(id in Object.prototype)
 const label = (s, max = 80) => typeof s==='string' && s.trim().length>0 && s.length<=max
 const amount = x => validNum(x,0.01) && round(x)===x
+function checkHoldingCost(item){
+  if(item.holdingCost!=null)check(item.qty>0 && amount(item.holdingCost),'持有成本须对应已有份额，金额为正且最多两位小数')
+}
 
 function ids(arr, n, name) {
   check(Array.isArray(arr) && arr.length<=n, name+'列表缺失或过长')
@@ -37,6 +40,7 @@ export function validate(book, end = today()) {
     check(validNum(a.weight,0,1e6) && validNum(a.step,0.000001,1e6) && validNum(a.min,0,1e9), a.name+' 的交易单位或权重无效')
     check(!exchange(a) || Number.isInteger(a.step) && Number.isInteger(a.qty), '场内数量与每手单位应为整数')
     check(validNum(a.qty,0) && validNum(a.price,0,1e8) && validNum(a.basis) && (!a.qty || a.price>0), a.name+' 的期初份额、价格或本金无效')
+    checkHoldingCost(a)
     check((a.opening==null || validNum(a.opening,0)) && (!a.pending || validNum(a.opening,0)), '待核对市值无效')
     check(!a.inferred || validNum(a.opening,0),'原始持仓市值缺失')
     check(a.kind!=='money' || !a.qty || a.price===1, '货币基金按面值 1 元计价')
@@ -100,7 +104,10 @@ export function validate(book, end = today()) {
     if(e.type==='skip')continue
     if(!['deposit','withdraw','interest'].includes(e.type)) check(assets.has(e.asset),'该标的还有关联流水，无法删除')
     if(['deposit','withdraw','interest','dividend','buy'].includes(e.type)) check(amount(e.amount),'金额须为正数，最多保留两位小数')
-    if(e.type==='transfer')check(validNum(e.amount,0)&&round(e.amount)===e.amount&&validNum(e.price,0.000001,1e8),'转入的净投入或当日单价无效')
+    if(e.type==='transfer'){
+      check(validNum(e.amount,0)&&round(e.amount)===e.amount&&validNum(e.price,0.000001,1e8),'转入的净投入或当日单价无效')
+      checkHoldingCost(e)
+    }
     if(['transfer','buy','sell','adjust','reinvest'].includes(e.type)) {
       check(validNum(e.qty,e.type==='adjust'?0:0.000001) && round(e.qty,6)===e.qty,'请输入有效份额，最多六位小数')
       if(['buy','sell'].includes(e.type)) {

@@ -4,7 +4,7 @@ import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
 import {navFund,stageOrder,pricedOrder,ruleAt,checkSale,sellable} from './core/orders.mjs'
 import {orderNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
-import {esc,$,all,act,btn,iconBtn,select,field,input,num,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
+import {esc,$,all,act,btn,iconBtn,select,field,input,num,holdingCostInput,dateField,segment,fmt,qty,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
 import {menuEntry} from './settings.mjs'
 
@@ -54,7 +54,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       el.more?.addEventListener('change',()=>record(el.more.value,current()?.id))
       if(!area)return
       const val=k=>Number(el[k]?.value)||0
-      let manualQty=!!edit, available=0
+      let manualQty=false, manualBasis=false, available=0
       const d=()=>el.d.value
       function existingBalance(a) {
         if(!a)return 0
@@ -93,11 +93,16 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
             (x?'':num('qty','确认份额（可修正）',q,'min="0" placeholder="自动换算"'))
           else if(selling)fields=qInput(a,q,true)+p+feeField(fee)
           if(type==='dividend')fields=cashField('实际到账（元）',amount)
-          if(type==='transfer')fields=qInput(a,q)+p+cashField('转入净投入（元）',amount)
+          if(type==='transfer')fields=qInput(a,q)+p+cashField('转入净投入（元）',amount)+
+            (a.kind==='fund'?holdingCostInput('转入',initial?edit?.holdingCost:undefined):'')
           if(type==='adjust')fields=num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
           if(type==='reinvest')fields=num('qty','新增数量（'+unit(a)+'）',q,'min="0"')
           area.innerHTML=`<div class="fields">${fields}</div>`
-          manualQty=initial && !!edit
+          // Reprice old automatic purchases when correcting fees. Keep a
+          // different receipt quantity until the user clears it.
+          manualQty=initial && !!edit && !(type==='buy'&&a.kind==='fund'&&
+            edit.qty===buyFromAmount(a,edit.amount,edit.price,edit.fee??0).qty)
+          manualBasis=initial && !!edit
           datePricing(el,actions[type]+'日期')
           S.dialog.onMarket=auto?()=>update():undefined
         }
@@ -145,7 +150,10 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
           const n=buyFromAmount(a,exchange(a)?plan.amount:val('amount'),px,fee).qty
           el.qty.value=n||''
         }
-        if(type==='transfer' && !edit && ['qty','price'].includes(evt?.target?.name))el.amount.value=round(val('qty')*px)
+        if(type==='transfer'){
+          if(evt?.target===el.amount)manualBasis=!!el.amount.value
+          if(!manualBasis&&['qty','price','d'].includes(evt?.target?.name))el.amount.value=round(val('qty')*px)
+        }
         const count=val('qty')
         let desc='当前可用余额',value=money(S.view.cash)+' 元'
         let hint=type==='interest'?'现金利息计入收益，不改变净投入。':'存取款只改变可用余额和本金。需要同时分配买卖时，可在首页选择「智能调仓」。'
@@ -155,12 +163,14 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
             desc='实际扣款'
             value=money(exchange(a)?round(round(count*px)+fee):val('amount'))+' 元'
             hint=(exchange(a)?'每手 '+a.step+' '+unit(a)+'。':'最低申购 '+fmt(a.min)+' 元。')+' 请按实际回单填写，盘中估算仅供参考。'
+            if(a.kind==='fund')hint+=manualQty?' 已保留手填份额，清空可重新换算。':' 份额按扣款减手续费后换算。'
           }else if(type==='sell') {
             desc='预计净到账';value=money(round(round(count*px)-fee))+' 元'
             hint=info+(exchange(a)?'每手 '+a.step+' '+unit(a)+'，可一次卖出剩余零股。':'按确认份额赎回。')+' 请按实际成交价调整。'
           }else if(type==='transfer') {
             desc='转入市值';value=money(round(count*px))+' 元'
-            hint='录入原本已持有的标的。净投入请填历史投入减已取回金额，转入前的浮动盈亏不计入当天收益。'
+            hint='净投入填累计含费买入减卖出净到账和现金分红。转入前盈亏不计入当天收益。'+
+              (el.holdingCost?'转入前卖过一部分时，可另填剩余份额的含费成本，无需再记这笔卖出。':'')
           }else if(type==='dividend') {
             desc='净分红';value=money(val('amount'))+' 元';hint='现金分红计入组合收益。选择转出时同步扣减净投入。'
           }else{
@@ -192,6 +202,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       if(plan||edit?.plan){event.plan=plan?.id||edit.plan;event.period=period||edit.period}
       if(fd.has('outside'))event.outside=fd.get('outside')==='yes'
       for(const prop of ['qty','price','amount','fee'])if(fd.has(prop))event[prop]=+fd.get(prop)
+      if(fd.get('holdingCost'))event.holdingCost=+fd.get('holdingCost')
       if(fd.has('navRule')){
         event.navRule=fd.get('navRule')
         if(selling)checkSale(b,S.market,event)
