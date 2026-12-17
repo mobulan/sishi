@@ -35,9 +35,16 @@ func universal(dir string) ([]byte, error) {
 	order.PutUint32(out.Bytes(), macho.MagicFat)
 	order.PutUint32(out.Bytes()[4:], uint32(len(architectures)))
 	for i, arch := range architectures {
+		env := append(os.Environ(), "GOOS=darwin", "GOARCH="+arch, "CGO_ENABLED=0")
+		// The host's go vet skips the macOS window and file panels.
+		vet := exec.Command("go", "vet", "./...")
+		vet.Env, vet.Stderr = env, os.Stderr
+		if err := vet.Run(); err != nil {
+			return nil, fmt.Errorf("go vet darwin/%s: %w", arch, err)
+		}
 		dst := filepath.Join(dir, "sishi-"+arch)
 		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w", "-o", dst, ".")
-		cmd.Env = append(os.Environ(), "GOOS=darwin", "GOARCH="+arch, "CGO_ENABLED=0")
+		cmd.Env = env
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
 			return nil, err

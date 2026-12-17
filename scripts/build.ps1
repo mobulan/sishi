@@ -80,6 +80,7 @@ try {
     }
     go run ./scripts/macbundle "$dist-macOS分享包.zip" $version $signer
     Confirm-ToolSuccess 'macOS Universal 2 build and zip'
+    & "$PSScriptRoot/check-macos.ps1" -Archive "$dist-macOS分享包.zip"
     if ($WithSource) {
         $dirty = git status --porcelain
         Confirm-ToolSuccess 'git status'
