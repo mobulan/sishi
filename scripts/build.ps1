@@ -62,7 +62,23 @@ try {
         ForEach-Object { "dist/portable/$_" }
     New-CheckedPackage "$dist-通用分享包.zip" $share
     New-CheckedPackage "$dist-PWA.zip" $static
-    go run ./scripts/macbundle "$dist-macOS分享包.zip"
+    # Ad-hoc signing seals the complete bundle on Windows. No Apple credentials.
+    $signer = '.tools/apple-codesign-0.29.0-x86_64-pc-windows-msvc/rcodesign.exe'
+    if (-not (Test-Path -LiteralPath $signer)) {
+        New-Item -ItemType Directory -Force -Path '.tools' | Out-Null
+        $archive = '.tools/apple-codesign-0.29.0.zip'
+        if (-not (Test-Path -LiteralPath $archive)) {
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip' -OutFile $archive
+        }
+        if ((Get-FileHash -LiteralPath $archive).Hash -ne '54bb500e2da7a8de02fcae0f331d1cac6e6d7173b4281042ff9c528ba3159aaa') {
+            throw 'apple-codesign archive checksum mismatch'
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath '.tools'
+    }
+    if ((Get-FileHash -LiteralPath $signer).Hash -ne '4763d9e8a66a01a5cff91ad77071ec8a7032f2ebd103ba78fccddab397bb5dea') {
+        throw 'rcodesign checksum mismatch'
+    }
+    go run ./scripts/macbundle "$dist-macOS分享包.zip" $version $signer
     Confirm-ToolSuccess 'macOS Universal 2 build and zip'
     if ($WithSource) {
         $dirty = git status --porcelain

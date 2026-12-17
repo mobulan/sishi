@@ -7,7 +7,7 @@ import (
 )
 
 func wide(s string) *uint16 { v, _ := syscall.UTF16PtrFromString(s); return v }
-func openBrowser(uri string) error {
+func openDesktop(uri string, _ <-chan struct{}, _ func()) error {
 	open := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
 	rc, _, _ := open.Call(0, 0, uintptr(unsafe.Pointer(wide(uri))), 0, 0, 1)
 	if rc <= 32 {

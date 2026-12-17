@@ -1,17 +1,10 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package main
 
-import (
-	"os/exec"
-	"runtime"
-)
+import "os/exec"
 
-func openBrowser(uri string) error {
-	tool := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		tool = "open"
-	}
-	return exec.Command(tool, uri).Start()
+func openDesktop(uri string, _ <-chan struct{}, _ func()) error {
+	return exec.Command("xdg-open", uri).Start()
 }
 func alert(string) {}

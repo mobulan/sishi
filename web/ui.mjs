@@ -89,6 +89,11 @@ export const localTime=()=>new Date(Date.now()+28800000).toISOString().slice(11,
 export const amountStat=(label,v,c='')=>`<div class="stat"><span>${label}</span><strong class="${c}">${v}</strong></div>`
 export const portfolioSymbol=(book,id)=>`<span class="symbol s${book.groups.findIndex(g=>g.id===id)%4}">${icon(['gold','cash','equity','bond'].includes(id)?id:'dot',21)}</span>`
 export function download(filename,contents,type='application/json') {
+  const save=globalThis.webkit?.messageHandlers?.sishiSave
+  if(save) {
+    save.postMessage([filename,contents])
+    return
+  }
   const blob=new Blob([contents],{type})
   const fallback=()=>{
     const link=document.createElement('a')

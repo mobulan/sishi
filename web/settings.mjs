@@ -6,6 +6,7 @@ import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdin
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
 
+const macApp=!!globalThis.webkit?.messageHandlers?.sishiSave
 function settings() {
   openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
   <div class="split theme-choices"><b>外观</b>${segment('appearance',[['system','跟随系统'],['light','浅色'],['dark','深色']],document.documentElement.dataset.appearance)}</div>
@@ -19,8 +20,8 @@ function settings() {
   ${menuEntry('csv','book','导出 CSV 明细')}
   ${S.local?menuEntry('previous','clock','恢复历史版本','保留最近 30 次保存前的账本')+menuEntry('restore','upload','导入四时备份')+(S.portable?'':menuEntry('excel','upload','从 Excel 迁移','读取原模板的历史和期初持仓')):''}
   ${menuEntry('method','info','收益口径与使用说明')}
-  ${S.local&&!S.portable?menuEntry('exit','power','关闭本机服务','','','danger-text'):''}
-  </div><div class="version">四时 v${esc(S.app)}　${S.portable?'本地副本在当前浏览器，请定期备份':'数据保存在电脑的 data 目录'}</div>`)
+  ${S.local&&!S.portable?menuEntry('exit','power',macApp?'退出四时':'关闭本机服务','','','danger-text'):''}
+  </div><div class="version">四时 v${esc(S.app)}　${S.portable?'本地副本在当前浏览器，请定期备份':macApp?'默认目录 ~/Library/Application Support/四时/data':'数据保存在电脑的 data 目录'}</div>`)
 }
 function targets(create=false) {
   const book=create?blankBook():copyBook()
@@ -258,8 +259,9 @@ async function previewImport(data,title) {
     }})
 }
 function quit() {
-  confirmBox('关闭本机服务','本机与手机将断开连接，已保存的数据会保留。下次双击程序即可重新打开。','关闭服务',async()=>{
+  confirmBox(macApp?'退出四时':'关闭本机服务','本机与手机将断开连接，已保存的数据会保留。下次双击程序即可重新打开。',macApp?'退出':'关闭服务',async()=>{
     await api('exit',{})
+    if(macApp)return
     closeModal()
     document.body.innerHTML='<main class="loading"><img width="48" src="./icon.svg" alt=""><h2>本机服务已关闭</h2>可以关闭此标签页了</main>'
   },true,settings)
