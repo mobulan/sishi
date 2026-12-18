@@ -3,7 +3,7 @@ import {orderNotice,draftSummary} from './orders.mjs'
 import {act,btn,iconBtn,segment,esc,fmt,pct,money,tradeColumns,columnDigits,trend,amountStat,icon,groupColor,portfolioSymbol,short,code,tag,empty,localTime,note,sensitive} from './ui.mjs'
 import {categoryReturns} from './core/metrics.mjs'
 import {lineChart,spark,ring} from './charts.mjs'
-import {monthShift,today,days,exchange,unit,schedule,sum} from './core/base.mjs'
+import {monthShift,today,days,exchange,unit,schedule,sum,clamp} from './core/base.mjs'
 
 export const tabs=[['home','组合概览','home','概览'],['ledger','交易账本','book','账本'],['plans','定投计划','calendar','定投'],['research','分析回测','stats','分析']]
 const periods=[['1','近1月'],['3','近3月'],['6','近半年'],['12','近1年'],['all','全部']]
@@ -109,6 +109,7 @@ function allocation() {
         ${ring(groups,S.group)}
         <button type="button" class="donut-center" ${act('threshold')} aria-label="查看总偏离度 ${pct(theta)} 与阈值说明">${donutLabel(chosen)}</button>
       </div>
+      <div class="ring-tip" aria-hidden="true" hidden></div>
       <div class="alloc-table" style="--band:${100*limit/scale}%">
         <div class="alloc-row alloc-header"><span>资产类别</span><span>当前</span><span>目标</span><span>偏差（百分点）</span></div>
         ${groups.map((g,i)=>{
@@ -127,29 +128,74 @@ function allocation() {
 }
 
 // Keep the chart mounted while the selected category filters the rows below it.
-export function bindAllocation(){
+export function bindAllocation(entering){
   const card=document.querySelector('.allocation')
   if(!card)return
   const controls=[...card.querySelectorAll('[data-act=group]')]
   const center=card.querySelector('.donut-center')
-  const arcs=card.querySelector('.ring-chart')
-  let shown
-  function highlight(id) {
-    if(shown===id)return
-    shown=id
-    const group=S.view.groups.find(g=>g.id===id)
-    center.innerHTML=donutLabel(group)
-    arcs.classList.toggle('has-active',Boolean(group?.ratio))
-    for(const el of controls)el.classList.toggle('is-active',el.dataset.id===id)
+  const tip=card.querySelector('.ring-tip')
+  const chart=card.querySelector('.ring-chart')
+  if(entering&&chart.querySelector('.ring-arc')&&CSS.registerProperty)chart.classList.add('ring-enter')
+  const groupFor=id=>S.view.groups.find(g=>g.id===id)
+  let shown=S.group,label=S.group,leaveTimer
+  function highlight(id,labelId=id) {
+    clearTimeout(leaveTimer)
+    if(label!==labelId){
+      label=labelId
+      center.innerHTML=donutLabel(groupFor(labelId))
+    }
+    if(shown!==id){
+      shown=id
+      for(const el of controls)el.classList.toggle('is-active',el.dataset.id===id)
+    }
+  }
+  function reset(){
+    tip.hidden=true
+    highlight(S.group)
+  }
+  function follow(e){
+    const {left,top,width}=card.getBoundingClientRect()
+    const ring=chart.getBoundingClientRect()
+    const x=e.clientX-left,w=tip.offsetWidth,h=tip.offsetHeight
+    // Anchor to the outside of the ring, clear of the center and legend.
+    const side=e.clientX<ring.left+ring.width/2&&ring.left-left>w/2?-w-14:14
+    const tx=clamp(x+side,6,width-w-6)
+    const ty=clamp(e.clientY-top+14,6,ring.bottom-top-h+8)
+    tip.style.transform=`translate(${tx}px,${ty}px)`
+  }
+  function preview(e){
+    const arc=e.currentTarget,id=arc.dataset.id
+    const g=groupFor(id)
+    highlight(id,S.group)
+    tip.innerHTML=`<b><i class="legend-dot"></i>${esc(g.name)}</b><strong>${pct(g.ratio)}</strong> ${money(g.value)}`
+    tip.style.setProperty('--swatch',arc.getAttribute('color'))
+    tip.hidden=false
+    follow(e)
   }
   for(const el of controls){
-    el.onpointerenter=e=>{if(e.pointerType!=='touch')highlight(el.dataset.id)}
-    el.onpointerleave=()=>highlight(S.group)
+    const row=el.tagName==='BUTTON'
+    el.onpointerenter=e=>{
+      if(e.pointerType==='touch')return
+      if(row){tip.hidden=true;highlight(el.dataset.id)}
+      else preview(e)
+    }
+    el.onpointerleave=e=>{
+      if(e.pointerType==='touch')return
+      // Bridge the narrow gaps between slices without flashing the selection.
+      if(row)reset()
+      else leaveTimer=setTimeout(reset,70)
+    }
+    el.onpointercancel=reset
     // Focus listeners make SVG arcs focusable in Chromium. The matching
     // category buttons already provide keyboard access to the same filter.
-    if(el.tagName==='BUTTON'){
+    if(row){
       el.onfocus=()=>highlight(el.dataset.id)
-      el.onblur=()=>highlight(S.group)
+      el.onblur=reset
+    }else{
+      // Mobile WebKit needs a direct click listener on the SVG target to
+      // dispatch taps to the document-level filter handler.
+      el.onclick=()=>{tip.hidden=true}
+      el.onpointermove=e=>{if(e.pointerType!=='touch'&&!tip.hidden)follow(e)}
     }
   }
   card.onkeydown=e=>{
@@ -157,7 +203,7 @@ export function bindAllocation(){
   }
   card.addEventListener('filterchange',()=>{
     for(const el of controls)if(el.tagName==='BUTTON')el.setAttribute('aria-pressed',String(el.dataset.id===S.group))
-    highlight(S.group)
+    reset()
   })
 }
 export function selectGroup(id) {

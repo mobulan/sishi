@@ -158,7 +158,7 @@ svg {vertical-align:middle}
 .ranges {background:transparent;padding:0;gap:4px}
 .ranges button {padding:5px 11px;font-size:12px}
 .ranges .on {color:var(--brand);background:var(--pale);box-shadow:none}
-.allocation {display:flex;flex-direction:column;padding:23px 24px 16px;overflow:hidden}
+.allocation {position:relative;display:flex;flex-direction:column;padding:23px 24px 16px;overflow:hidden}
 .alloc-title {gap:11px}
 .alloc-title .icon-btn {margin-left:auto;background:var(--soft);height:33px;width:33px;border-radius:10px}
 .alloc-title .icon-btn:hover {color:var(--brand);background:var(--pale)}
@@ -166,11 +166,17 @@ svg {vertical-align:middle}
 .status-pill.amber {color:var(--amber);background:var(--warm)}
 .alloc-body {display:flex;flex-direction:column;flex:1;justify-content:space-evenly}
 .ring-box {position:relative;width:184px;height:184px;margin:6px auto 8px;display:grid;place-items:center}
-.ring-chart {width:100%;height:100%;overflow:visible;animation:ring-in .52s ease-out}
-.ring-arc {cursor:pointer;pointer-events:stroke;transition:stroke-width .22s,opacity .2s}
-.ring-chart.has-active .ring-arc:not(.is-active) {opacity:.36}
-.ring-chart .is-active {stroke-width:29}
-.donut-center {position:absolute;flex-direction:column;gap:2px;max-width:67%;min-height:44px;border-radius:12px}
+.ring-chart {width:100%;height:100%;overflow:visible}
+@property --ring-sweep {syntax:"<angle>";inherits:false;initial-value:1turn}
+.ring-enter {mask-image:conic-gradient(#000 var(--ring-sweep),transparent 0);animation:ring-in .8s cubic-bezier(.22,.68,.31,1)}
+.ring-arc {cursor:pointer}
+.ring-arc>:first-child {transform-origin:center;transition:transform .26s cubic-bezier(.2,.8,.3,1)}
+.ring-arc.is-active>:first-child {transform:scale(1.07)}
+.ring-tip {position:absolute;top:0;left:0;z-index:2;pointer-events:none;max-width:min(220px,95%);padding:9px 13px;background:var(--card);border:1px solid var(--edge);border-radius:10px;box-shadow:0 5px 18px #06201d1f;font:13px/1.6 var(--number),var(--sans);transition:transform .14s ease-out;animation:ring-tip-in .14s ease-out}
+.ring-tip b {display:flex;gap:7px;align-items:center;font-family:var(--sans);overflow-wrap:anywhere}
+.ring-tip strong {margin-right:5px}
+.ring-tip .sensitive {color:var(--sub)}
+.donut-center {position:absolute;flex-direction:column;gap:2px;max-width:58%;min-height:44px;border-radius:12px}
 .donut-center strong {font:620 25px/1.22 var(--number);letter-spacing:-.6px}
 .donut-center>span,.donut-center>small {font-size:12px;color:var(--sub);max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .donut-center .ico {margin-left:2px}
@@ -235,7 +241,8 @@ footer {justify-content:center;gap:8px;color:var(--sub);font-size:12px;margin:24
 .welcome-foot {color:var(--sub);gap:6px;font-size:12px;margin-top:12px}
 .welcome-mark {display:grid;place-items:center;padding:18px;background:var(--soft);border-radius:26px;margin-bottom:6px}
 @keyframes appear {from{opacity:.18}to{opacity:1}}
-@keyframes ring-in {from{transform:scale(.93) rotate(-12deg);opacity:.3}to{transform:scale(1) rotate(0deg);opacity:1}}
+@keyframes ring-in {from{--ring-sweep:0turn}to{--ring-sweep:1turn}}
+@keyframes ring-tip-in {from{opacity:0}to{opacity:1}}
 @keyframes turn {to{transform:rotate(360deg)}}
 #cloud-status:not([hidden]) {display:flex;margin:12px auto 0;white-space:normal;overflow-wrap:anywhere;max-width:95%;height:auto}
 #cloud-status[hidden] {display:none}

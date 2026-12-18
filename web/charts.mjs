@@ -119,18 +119,32 @@ export function spark(values) {
   const color=values.at(-1)>values[0]?'var(--gain)':values.at(-1)<values[0]?'var(--loss)':'var(--muted)'
   return `<svg width="92" height="31" class="spark" viewBox="-1 0 92 31" aria-hidden="true"><path d="${d}V31H0Z" fill="${color}" opacity=".065"/><path d="${d}" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" fill="none"/></svg>`
 }
+const outer=86,inner=outer*48/73
+const fullRing=`<circle cx="92" cy="92" r="${(outer+inner)/2}" fill="none" stroke-width="${outer-inner}"/>`
+
+function sector(start,end) {
+  // Inset both radial edges equally. A round stroke fills the inset except
+  // for the 2px separator. Reduce both for slices too narrow for full corners.
+  const inset=Math.min(4,inner*(end-start)*.4)
+  const corner=inset*.75
+  const arc=(radius,forward)=>{
+    const trim=Math.asin(inset/radius)
+    const a=start+trim,b=end-trim
+    const at=t=>[92+radius*Math.sin(t),92-radius*Math.cos(t)].map(v=>v.toFixed(5)).join(' ')
+    return `${at(forward?a:b)} A ${radius} ${radius} 0 ${b-a>Math.PI?1:0} ${forward?1:0} ${at(forward?b:a)}`
+  }
+  return `<path d="M ${arc(outer-corner,true)} L ${arc(inner+corner,false)} Z" stroke-width="${2*corner}" stroke-linejoin="round"/>`
+}
 export function ring(groups,selected='') {
   let offset=0
-  const active=groups.filter(g=>g.ratio>0)
-  const at=x=>[92+75*Math.sin(2*Math.PI*x),92-75*Math.cos(2*Math.PI*x)].map(v=>v.toFixed(4)).join(' ')
+  const count=groups.filter(g=>g.ratio>0).length
   const arcs=groups.map((g,i)=>{
     if(g.ratio<=0)return ''
-    const gap=Math.min(.009,g.ratio*.2)
-    const start=offset+gap/2
-    offset+=g.ratio
-    const end=offset-gap/2
-    const path=active.length===1?'circle cx="92" cy="92" r="75"':`path d="M ${at(start)} A 75 75 0 ${end-start>.5?1:0} 1 ${at(end)}"`
-    return `<${path} class="ring-arc ${selected===g.id?'is-active':''}" stroke="${groupColor(i)}" ${act('group',g.id)}/>`
+    const start=offset
+    offset+=2*Math.PI*g.ratio
+    const shape=count===1?fullRing:sector(start,offset)
+    // The stationary copy keeps the inner edge and pointer target fixed.
+    return `<g class="ring-arc ${selected===g.id?'is-active':''}" color="${groupColor(i)}" ${act('group',g.id)}>${shape}${shape}</g>`
   })
-  return `<svg viewBox="0 0 184 184" fill="none" stroke-width="22" class="ring-chart ${active.some(g=>g.id===selected)?'has-active':''}" aria-hidden="true">${active.length?arcs.join(''):'<circle cx="92" cy="92" r="75" stroke="var(--line)"/>'}</svg>`
+  return `<svg viewBox="0 0 184 184" fill="currentColor" stroke="currentColor" color="var(--line)" class="ring-chart" aria-hidden="true">${count?arcs.join(''):fullRing}</svg>`
 }

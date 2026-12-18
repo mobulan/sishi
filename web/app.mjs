@@ -17,8 +17,9 @@ S.render=()=>{
   $('#dock').innerHTML=S.book?navigation(true):''
   const page=S.book?({home:dashboard,ledger,plans,research}[S.page]||dashboard)()
     :S.page==='research'&&!S.damaged?research():welcome()
+  const entering=!$('.ring-arc')
   $('#app').innerHTML=`<div class="wrap">${page}<footer>${icon('shield',15)} ${S.portable?'随身版 · 浏览器本地存储':S.local?'数据保存在本机':'局域网连接'}<i></i>四时 v${esc(S.app)}</footer></div>`
-  if(S.book&&S.page==='home')bindAllocation()
+  if(S.book&&S.page==='home')bindAllocation(entering)
 }
 setActions({
   close:()=>closeModal(),
