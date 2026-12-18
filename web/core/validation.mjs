@@ -90,12 +90,23 @@ export function validate(book, end = today()) {
         ['deposit','withdraw','buy','sell'].includes(e.type) && (e.type==='buy'||e.type==='sell'?assets.has(e.asset):!e.asset)),
       '待核对清单无效或已经记账')
   }
+  const moneyAssets=new Set(book.assets.filter(a=>a.kind==='money').map(a=>a.id))
+  const checkedBalances=new Set()
   for(const e of staged?[...book.events,...staged]:book.events) {
     check(e.batch==null || idOK(e.batch),'调仓批次编号无效')
     check(isDate(e.d) && e.d>=book.base && (!last || e.d>last || !eventIDs.has(e.id)) && (e.d<=end||(!eventIDs.has(e.id)&&e.navRule==='exact')),
       '流水日期必须在期初'+(last?'之后':'当天或以后')+'且不晚于今天')
     check(Object.hasOwn(actions,e.type) && (e.note==null || typeof e.note==='string' && e.note.length<=300),'流水类型或备注无效')
     check(e.outside==null || typeof e.outside==='boolean','资金来源无效')
+    if(e.balanceCheck!=null){
+      check(e.balanceCheck===true && e.type==='adjust' && moneyAssets.has(e.asset) &&
+        validNum(e.qty,0) && round(e.qty)===e.qty,'货币基金核对余额须为非负金额，最多两位小数')
+    }
+    if(eventIDs.has(e.id) && moneyAssets.has(e.asset) && e.type!=='skip'){
+      const key=e.asset+'/'+e.d
+      check(!checkedBalances.has(key),e.d+' 已核对日终余额，请编辑已有核对记录。补记同日交易前请先删除核对记录。')
+      if(e.balanceCheck)checkedBalances.add(key)
+    }
     if(e.plan || e.type==='skip') {
       const key=e.plan+'/'+e.period
       check(idOK(e.plan) && isDate(e.period) && e.period<=e.d && !periods.has(key),'定投期次已处理或确认日早于计划日')

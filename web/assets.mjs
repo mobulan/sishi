@@ -137,6 +137,7 @@ function detail(id,period='3') {
   const periods=[...(canMinute?[['now','分时']]:[]),['1','近1月'],['3','近3月'],['12','近1年'],['all','全部']]
   const trades=S.book.events.filter(e=>e.asset===id&&e.type!=='skip').reverse().sort((x,y)=>y.d.localeCompare(x.d)).slice(0,5)
   const digits=columnDigits(trades.map(e=>e.qty),2)
+  const checked=a.checkedBalance
   openModal(a.name,`<div class="split"><div class="row-gap">${portfolioSymbol(S.book,a.group)}<div><b>${esc(code(a))}　${esc(titleFor(a))}</b><small class="subtext">${esc(a.source)}　${esc(a.markDate||'无有效行情')} ${esc(a.quote?.t)}</small></div></div>
     ${btn('edit-asset','编辑','small-outline','edit',id)}</div>
     ${a.inferred?`<div class="panel split"><span class="hint">${a.pending?'期初价格缺失':'期初份额由工作簿市值推算'}</span>${btn('calibrate','核对份额','link')}</div>`:''}
@@ -151,6 +152,13 @@ function detail(id,period='3') {
         ${amountStat('持有收益率',pct(a.holdingRate,true),trend(a.holdingRate))}
         ${amountStat('累计收益率',pct(a.basis>0?a.profit/a.basis:null,true),trend(a.basis>0?a.profit:null))}`:''}
     </div>
+    ${moneyFund&&!a.pending?`<div class="stack tight">
+      <div class="split"><b>平台余额</b>${btn('check-balance','核对余额','small-outline','edit',id)}</div>
+      ${checked?`<div class="split"><span class="hint">${checked.d} 已核对</span><b>${money(checked.qty)} 元</b></div>
+        <div class="split"><span class="hint">核对后估算收益</span><b>${money(checked.income,true)} 元</b></div>`:
+        '<span class="hint">尚未核对。请按平台最近已到账的收益日核对余额。</span>'}
+      <span class="hint">${a.lastIncome?'万份收益公布至 '+a.lastIncome+'。':'暂无万份收益。'}按日估算的收益可能与平台到账时间和金额有差异。</span>
+    </div>`:''}
     ${a.kind==='fund'&&a.qty&&!a.pending?`<div class="hint">持有收益率按剩余份额的含费平均成本计算。累计收益率还计入已卖出盈亏和现金分红，以净投入为分母。${a.estimatedCost?'期初或转入成本未填，暂按正净投入估算。可编辑标的或转入流水补填。':''}</div>`:''}
     <div class="split"><div><b>${moneyFund?'万份收益':a.source}　${moneyFund?fmt(a.rate,4):price(a.price)}</b>
     ${a.quote?`<small class="subtext">最近公布 ${price(a.reported)}　${esc(a.published)}</small>`:''}</div>
@@ -161,7 +169,7 @@ function detail(id,period='3') {
     ${a.notifications.map(n=>note(esc(n.d+' '+n.text)+'，请按平台回单补记现金分红、红利再投或份额校准。','warn')).join('')}
     ${S.issues[a.key]?note(esc(S.issues[a.key]),'warn'):''}
     <div class="split"><h3>交易记录</h3>${btn('asset-record','其他记录','link','plus',id)}</div>
-    ${trades.length?trades.map(e=>`<div class="split"><span>${e.d}　${actions[e.type]}</span><b>${e.qty!=null?qty(e.qty,digits)+' '+unit(a):money(e.amount)+' 元'}</b></div>`).join(''):`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
+    ${trades.length?trades.map(e=>`<div class="split"><span>${e.d}　${e.balanceCheck?'余额核对':actions[e.type]}</span><b>${e.balanceCheck?money(e.qty)+' 元':e.qty!=null?qty(e.qty,digits)+' '+unit(a):money(e.amount)+' 元'}</b></div>`).join(''):`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
     {size:'medium',footer:`${a.qty?btn('asset-plan','定投','link','calendar',id):btn('asset-transfer','转入持仓','link','download',id)}
     ${a.qty?btn('asset-sell','卖出','outline','sell',id):''}${btn('asset-buy','买入','primary','buy',id)}`,
     mount:form=>{

@@ -86,6 +86,7 @@ function calibrate() {
       const q=a.qty || (dayPrice?round((a.opening||0)/dayPrice):0)
       return `<div class="panel stack tight"><div class="split"><b>${esc(a.name)}</b>${tag(a.pending?'待补价':a.inferred?'推算值':'已确认',a.inferred?'sun':'pale')}</div>
       <small class="muted">${esc(code(a))}　期初市值 ${money(a.opening??a.qty*a.price)} 元${a.inferred?moneyFund?'　按面值计':'　近 10 次匹配 '+Number(a.matches||0)+' 次':''}</small>
+      ${moneyFund?'<span class="hint">只填期初日的份额。含之后收益的余额请在持仓详情中选择「核对余额」，避免重复计息。</span>':''}
       <div class="fields">${num('qty-'+a.id,'实际份额',q,'min="0"') }${num('price-'+a.id,'期初单价',dayPrice||'','min="0.000001" '+(moneyFund?'readonly':''))}
       ${(s?.kind||a.kind)==='fund'?holdingCostInput('期初',a.holdingCost,'cost-'+a.id):''}</div></div>`
     }).join('')}</div>

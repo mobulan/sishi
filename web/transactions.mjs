@@ -11,6 +11,7 @@ import {menuEntry} from './settings.mjs'
 const mainTypes=['buy','sell','deposit','withdraw']
 const extraTypes=['transfer','dividend','reinvest','adjust','interest']
 const moneyTypes=['deposit','withdraw','interest']
+const eventName=e=>e.balanceCheck?'余额核对':actions[e.type]
 export const assetBy=id=>S.view.assets.find(a=>a.id===id)
 export const assetOptions=()=>S.view.assets.map(a=>[a.id,code(a)+'　'+a.name])
 const source=(e)=>e.type==='transfer'?'持仓转入':moneyTypes.includes(e.type)?'可用余额':
@@ -23,7 +24,9 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
   const selling=type==='sell'
   if(!type)type=S.view.assets.length?'buy':'deposit'
   if(nextDay(S.book)>today())return openModal('记一笔',note('今天的期末市值已在迁移记录内。明天起可记新交易。如需修正今天的份额，请核对期初。'),{footer:btn('calibrate','核对份额','primary')})
-  const asset=assetBy(assetId)||S.view.assets[0],base=edit?.d||period||today()
+  const asset=assetBy(assetId)||S.view.assets[0]
+  const balanceCheck=a=>type==='adjust'&&a?.kind==='money'&&(!edit||edit.balanceCheck)
+  const base=edit?.d||period||(balanceCheck(asset)?'':today())
   const cashOnly=moneyTypes.includes(type)
   let method='auto',rule=plan?'before':ruleAt(Date.now()),chosenRule=false
   const special=extraTypes.includes(type)
@@ -45,7 +48,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
     <div id="trade-preview" class="panel split"></div>
     <div id="trade-help" class="hint"></div>
     ${input('note','备注（选填）',edit?.note??(plan?'定投确认':''),'maxlength="300" placeholder="平台、订单号等"')}`}`
-  openModal(edit?'编辑'+actions[type]:plan?'确认定投':'记一笔',formFields,{
+  openModal(edit?'编辑'+eventName(edit):plan?'确认定投':'记一笔',formFields,{
     ok:!asset&&!cashOnly?'':edit?'保存修改':'确认记账',
     footer:edit?btn('remove-event','删除','link danger-text','trash',edit.id):'',
     mount(form) {
@@ -95,7 +98,9 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
           if(type==='dividend')fields=cashField('实际到账（元）',amount)
           if(type==='transfer')fields=qInput(a,q)+p+cashField('转入净投入（元）',amount)+
             (a.kind==='fund'?holdingCostInput('转入',initial?edit?.holdingCost:undefined):'')
-          if(type==='adjust')fields=num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
+          if(type==='adjust')fields=balanceCheck(a)?
+            input('qty','平台日终余额（元）',q,'type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0.00"','full'):
+            num('qty','校准后总数量（'+unit(a)+'）',q,'min="0"')
           if(type==='reinvest')fields=num('qty','新增数量（'+unit(a)+'）',q,'min="0"')
           area.innerHTML=`<div class="fields">${fields}</div>`
           // Reprice old automatic purchases when correcting fees. Keep a
@@ -104,6 +109,13 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
             edit.qty===buyFromAmount(a,edit.amount,edit.price,edit.fee??0).qty)
           manualBasis=initial && !!edit
           datePricing(el,actions[type]+'日期')
+          if(type==='adjust'){
+            $('#dialog-title',form).textContent=balanceCheck(a)?'核对货币基金余额':edit?'编辑份额校准':'记一笔'
+            if(balanceCheck(a)){
+              el.d.closest('.field').firstElementChild.textContent='收益截至日期'
+              $('#submit',form).textContent='确认核对'
+            }
+          }
           S.dialog.onMarket=auto?()=>update():undefined
         }
         update()
@@ -173,6 +185,11 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
               (el.holdingCost?'转入前卖过一部分时，可另填剩余份额的含费成本，无需再记这笔卖出。':'')
           }else if(type==='dividend') {
             desc='净分红';value=money(val('amount'))+' 元';hint='现金分红计入组合收益。选择转出时同步扣减净投入。'
+          }else if(balanceCheck(a)){
+            desc='与当日账面余额的差额'
+            value=d()&&el.qty.value!==''?money(round(count-available),true)+' 元':'—'
+            hint='请按平台收益明细选最后已到账的收益日，填写包含当日全部交易和收益的余额。差额计入当天盈亏，不改变本金。次日起按万份收益估算再投。'
+            if(!S.hidden&&d())hint='当日账面余额 '+fmt(available)+' 元。'+hint
           }else{
             desc=type==='adjust'?'校准后数量':'再投后数量'
             value=qty(type==='adjust'?count:count+available)+' '+unit(a)
@@ -198,6 +215,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       const event={id:edit?.id||uid(),type,d:fd.get('d'),note:fd.get('note').trim()}
       const a=assetBy(form.elements.asset?.value)
       if(a)event.asset=a.id
+      if(balanceCheck(a))event.balanceCheck=true
       if(edit?.batch)event.batch=edit.batch
       if(plan||edit?.plan){event.plan=plan?.id||edit.plan;event.period=period||edit.period}
       if(fd.has('outside'))event.outside=fd.get('outside')==='yes'
@@ -218,14 +236,14 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
       if(type==='buy'&&exchange(a))event.amount=round(round(event.qty*event.price)+event.fee)
       if(edit)b.events[b.events.findIndex(x=>x.id===edit.id)]=event
       else b.events.push(event)
-      await save(b,edit?'已重算相关持仓':actions[type]+'已记账')
+      await save(b,edit?'已重算相关持仓':eventName(event)+'已记账')
     }
   })
 }
 
 function removeEvent(id) {
   const e=S.book.events.find(e=>e.id===id)
-  confirmBox('删除这条记录？',esc(e.d+'　'+actions[e.type])+'。删除后会重新计算后续的持仓与本金。'+(e.plan?'本期定投将恢复待确认状态。':''),'删除并重算',async()=>{
+  confirmBox('删除这条记录？',esc(e.d+'　'+eventName(e))+'。删除后会重新计算后续的持仓与本金。'+(e.plan?'本期定投将恢复待确认状态。':''),'删除并重算',async()=>{
     const b=copyBook();b.events=b.events.filter(v=>v.id!==id)
     await save(b,'记录已删除')
   },true)
@@ -253,7 +271,7 @@ function txRow(e,columns) {
   const title=a?.name || (e.type==='skip'?'已跳过本期':'可用余额')
   const info=[e.note,e.period?'定投 '+e.period:source(e)].filter(Boolean).join(' · ')
   return `<button class="event-row" type="button" ${act('edit-event',e.id)}>
-    <span class="day">${e.d}</span><span>${tag(actions[e.type],['buy','deposit','transfer'].includes(e.type)?'pale':'')}</span>
+    <span class="day">${e.d}</span><span>${tag(eventName(e),['buy','deposit','transfer'].includes(e.type)?'pale':'')}</span>
     <span class="event-main"><b>${esc(title)}</b><small>${esc(info||'手动记录')}</small></span>
     <span class="tx-count">${e.qty!=null?columns.qty(e.qty)+' '+unit(a):'—'}<small>${e.price?'单价 '+columns.price(e.price):''}</small></span>
     <span class="tx-money"><b>${e.type==='transfer'?money(e.amount):cash?money(cash,true):'—'}</b><small>${e.fee?'费用 '+money(e.fee):e.type==='transfer'?'转入本金':''}</small></span>
@@ -333,7 +351,7 @@ function csvKind(kind) {
       ['日期','类型','名称','代码','份额','价格','金额','手续费','外部净投入','资金来源','备注','定投期次'],
       ...S.book.events.slice().sort((a,b)=>a.d.localeCompare(b.d)).map(e=>{
         const a=assetBy(e.asset)
-        return [e.d,actions[e.type],a?.name,a?code(a):'',e.qty,e.price,e.type==='transfer'?e.amount:settlement(e),e.fee,external(e),source(e),e.note,e.period]
+        return [e.d,eventName(e),a?.name,a?code(a):'',e.qty,e.price,e.type==='transfer'?e.amount:settlement(e),e.fee,external(e),source(e),e.note,e.period]
       })])
   }else{
     csvFile('四时持仓',[
@@ -351,6 +369,7 @@ document.addEventListener('change',e=>{
 setActions({
   record:id=>record(id),'record-type':id=>record(id==='more'?'transfer':id,$('#dialog select[name=asset]')?.value),
   'asset-buy':id=>record('buy',id),'asset-sell':id=>record('sell',id),
+  'check-balance':id=>record('adjust',id),
   'asset-record':id=>record('dividend',id),'asset-transfer':id=>record('transfer',id),
   'remove-event':removeEvent,'edit-event':editEvent,'edit-one':id=>{const e=S.book.events.find(e=>e.id===id);record(e.type,e.asset,e)},
   'undo-batch':batch=>confirmBox('撤回整批调仓？','将撤回该清单对应的存取款与买卖记录，再重算所有后续持仓。','撤回整批',async()=>{

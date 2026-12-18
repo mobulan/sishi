@@ -68,6 +68,47 @@ test('货基不把万份收益当净值，期初日不重计，当天买入次�
   assert.equal(replay(b,prices,{},d3).total,x.total)
   assert.throws(()=>replay(b,data,{},d3),/类型/)
 })
+test('货基按平台日终余额覆盖已计收益，之后逐日计息，补行情和备份重载不重复',()=>{
+  const b=fixture('money')
+  Object.assign(b.assets[0],{qty:10000,price:1,basis:9800,opening:10000})
+  b.archive=[{d:d0,v:[0,0,0,10000],b:[0,0,0,9800],capital:9800,total:10000}]
+  const prices={f000001:{kind:'money',points:[d1,d2,d3].map(d=>({d,p:1,i:0.4}))}}
+  const first={id:'sat',type:'adjust',asset:'a',d:d1,qty:10000,balanceCheck:true}
+  b.events=[first,{...first,id:'sun',d:d2,qty:10001.21}]
+  const x=replay(b,prices,{},d3)
+  assert.deepEqual(x.rows.map(r=>r.pnl),[0,0,1.21,0.4])
+  assert.deepEqual(x.assets[0].checkedBalance,{d:d2,qty:10001.21,income:0.4})
+  assert.equal(x.assets[0].income,1.61)
+  assert.equal(x.total,10001.61)
+  assert.equal(x.capital,9800)
+  assert.equal(x.cash,0)
+  assert.equal(replay(b,{}, {},d3).total,10001.21)
+  prices.f000001.points[1].i=1.1
+  assert.equal(replay(JSON.parse(JSON.stringify(b)),prices,{},d3).total,x.total)
+  assert.equal(unitsBefore(b,prices,'a',d1),10000)
+  b.events.pop()
+  assert.equal(replay(b,prices,{},d3).total,10001.5)
+})
+test('余额核对只适用于货基，按分结算且须在同日成交后，保留旧份额校准语义',()=>{
+  const b=fixture('money')
+  const check={type:'adjust',asset:'a',id:'check',d:d1,qty:100.01,balanceCheck:true}
+  b.events=[buy,check,{...buy,d:d2,id:'later'}]
+  const x=replay(b,{}, {},d2)
+  assert.equal(x.total,200.01)
+  assert.equal(x.capital,202)
+  assert.equal(x.assets[0].checkedBalance.income,0)
+  b.events=[check,buy]
+  assert.throws(()=>replay(b,{}, {},d2),/已核对/)
+  b.events=[buy,check,{...check,id:'dup'}]
+  assert.throws(()=>replay(b,{}, {},d2),/已核对/)
+  b.events=[buy,{...check,qty:100.001}]
+  assert.throws(()=>replay(b,{}, {},d2),/两位小数/)
+  delete b.events[1].balanceCheck
+  assert.equal(replay(b,{}, {},d2).assets[0].checkedBalance,null)
+  b.assets[0].kind='fund'
+  b.events=[buy,check]
+  assert.throws(()=>replay(b,{}, {},d2),/货币基金/)
+})
 test('现金分红和红利再投不增加净本金，可核销除息提示',()=>{
   const b=fixture()
   b.events=[buy]

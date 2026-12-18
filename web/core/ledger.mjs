@@ -80,6 +80,12 @@ function transact(state,e) {
     check(!a.pending,'请先核对期初份额')
     if(exchange(a)) check(Number.isInteger(e.qty),'场内份额应为整数')
     if(e.type==='reinvest') check(a.qty>0,'无持仓时不能记录红利再投')
+    // A checked end-of-day balance includes that day's distributions and trades.
+    // Only the difference from the replayed position is a correction.
+    if(e.balanceCheck){
+      a.income=round(a.income+e.qty-a.qty)
+      a.checkedBalance={d:e.d,qty:e.qty,income:0}
+    }
     a.qty=units(e.type==='adjust' ? e.qty : a.qty+e.qty)
     if(a.kind==='fund'&&!a.qty)resetCost(a)
     check(!a.qty||a.price>0,'请先补充该日或更早的有效价格')
@@ -91,6 +97,7 @@ function transact(state,e) {
 }
 function position(a,base) {
   const pos={...a, markDate:a.price?base:'', source:a.pending?'待核对':'期初',
+    checkedBalance:null,
     flow:0, value:0, pnl:0, income:0, lastIncome:'', prevValue:0, prevPrice:null,
     reported:null, published:'', notifications:[]}
   if(a.kind==='fund'){
@@ -106,6 +113,7 @@ function processMark(a,p,d,base) {
       const earned=round(a.qty*(p.i??0)/10000)
       a.qty=units(a.qty+earned)
       a.income=round(a.income+earned)
+      if(a.checkedBalance)a.checkedBalance.income=round(a.checkedBalance.income+earned)
     }
     a.lastIncome=d
     a.rate=p.i??0
