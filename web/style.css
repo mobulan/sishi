@@ -246,3 +246,12 @@ footer {justify-content:center;gap:8px;color:var(--sub);font-size:12px;margin:24
 @keyframes turn {to{transform:rotate(360deg)}}
 #cloud-status:not([hidden]) {display:flex;margin:12px auto 0;white-space:normal;overflow-wrap:anywhere;max-width:95%;height:auto}
 #cloud-status[hidden] {display:none}
+
+.page-title h1,.modal-bar .row-gap {min-width:0;max-width:100%}
+.book-title {max-width:100%;text-align:left;font:inherit;letter-spacing:inherit}
+.book-title span {min-width:0;overflow-wrap:anywhere}
+.book-title .ico {color:var(--brand)}
+.book-title:hover {color:var(--brand)}
+.page-title>.book-title {color:var(--brand);font-size:14px;max-width:min(100%,20em)}
+.page-title>.book-title span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.page-title h1:has(+.book-title) {flex:none}

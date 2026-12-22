@@ -20,7 +20,7 @@ func TestPhoneRoundTrip(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = a.servePhone("127.0.0.1", ln, time.Minute); e != nil {
+	if e = a.servePhone("127.0.0.1", ln, time.Minute, ""); e != nil {
 		t.Fatal(e)
 	}
 	info := a.share.status()
@@ -52,6 +52,7 @@ func TestPhoneRoundTrip(t *testing.T) {
 			t.Fatal(e)
 		}
 		req.Header.Set("X-Sishi", key)
+		req.Header.Set(bookHeader, "../")
 		req.Header.Set("Origin", base)
 		resp, e := client.Do(req)
 		if e != nil {
@@ -72,6 +73,7 @@ func TestPhoneRoundTrip(t *testing.T) {
 	call("/api/book", "", "", 401)
 	call("/api/book", "", "local", 401)
 	call("/api/backups", "", token, 404)
+	call("/api/books", "", token, 404)
 	if doc := call("/api/book", "", token, 200); doc["local"] != false || doc["version"] != "empty" {
 		t.Fatal("bad initial snapshot")
 	}

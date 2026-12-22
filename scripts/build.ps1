@@ -29,30 +29,38 @@ $oldArch = $env:GOARCH
 $oldOS = $env:GOOS
 Push-Location -LiteralPath (Split-Path -LiteralPath $PSScriptRoot)
 try {
-    if (Test-Path -LiteralPath '.tools/go/bin/go.exe') {
+    $windowsHost = [IO.Path]::DirectorySeparatorChar -eq '\'
+    $npm = if ($windowsHost) { 'npm.cmd' } else { 'npm' }
+    if ($windowsHost -and (Test-Path -LiteralPath '.tools/go/bin/go.exe')) {
         $env:PATH = "$(Get-Location)\.tools\go\bin;$env:PATH"
     }
-    $env:GOARCH = 'amd64'
-    $env:GOOS = 'windows'
     $version = (Get-Content -Raw -Encoding UTF8 -LiteralPath 'package.json' | ConvertFrom-Json).version
     $dist = "dist/四时-$version"
-    if (-not (Test-Path -LiteralPath 'node_modules/esbuild/bin/esbuild')) {
-        npm.cmd ci --ignore-scripts --no-audit --no-fund
+    if (-not (Test-Path -LiteralPath 'node_modules/esbuild/bin/esbuild') -or -not (Test-Path -LiteralPath 'node_modules/fake-indexeddb/package.json')) {
+        & $npm ci --ignore-scripts --no-audit --no-fund
         Confirm-ToolSuccess 'npm ci'
     }
     go test ./...
     Confirm-ToolSuccess 'go test'
     go vet ./...
     Confirm-ToolSuccess 'go vet'
-    npm.cmd test
+    & $npm test
     Confirm-ToolSuccess 'JS tests'
-    npm.cmd run build:portable
+    & $npm run build:portable
     Confirm-ToolSuccess 'HTML & PWA build'
     go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --manifest gui --icon dist/brand.png --product-version "$version.0" --file-version "$version.0" --file-description '四时 · 永久投资组合' --product-name '四时' --original-filename '四时.exe'
     Confirm-ToolSuccess 'Windows resources'
+    $env:GOARCH = 'amd64'
+    $env:GOOS = 'windows'
     go build -trimpath -buildvcs=false -ldflags '-s -w -H=windowsgui' -o '四时.exe' .
     Confirm-ToolSuccess 'Windows GUI build'
-    $fileVersion = (Get-Item -LiteralPath '四时.exe').VersionInfo.FileVersion
+    $env:GOARCH = $oldArch
+    $env:GOOS = $oldOS
+    if ($windowsHost) {
+        $fileVersion = (Get-Item -LiteralPath '四时.exe').VersionInfo.FileVersion
+    } else {
+        $fileVersion = (& strings -el '四时.exe' | Select-String -Pattern '^FileVersion$' -Context 0,1).Context.PostContext[0]
+    }
     if ($fileVersion -ne "$version.0") { throw 'Unexpected application version' }
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -62,21 +70,28 @@ try {
         ForEach-Object { "dist/portable/$_" }
     New-CheckedPackage "$dist-通用分享包.zip" $share
     New-CheckedPackage "$dist-PWA.zip" $static
-    # Ad-hoc signing seals the complete bundle on Windows. No Apple credentials.
-    $signer = '.tools/apple-codesign-0.29.0-x86_64-pc-windows-msvc/rcodesign.exe'
-    if (-not (Test-Path -LiteralPath $signer)) {
-        New-Item -ItemType Directory -Force -Path '.tools' | Out-Null
-        $archive = '.tools/apple-codesign-0.29.0.zip'
-        if (-not (Test-Path -LiteralPath $archive)) {
-            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip' -OutFile $archive
+    # Ad-hoc signing uses the checksum-pinned rcodesign 0.29.0 package.
+    if (-not $windowsHost) {
+        $signer = (Get-Command rcodesign -CommandType Application).Source
+        if ((Get-FileHash -LiteralPath $signer).Hash -ne 'DAB9A7465F96ABA3C81E793775510F745B91A46B6418E89F7317B5D8FC7BCEA2') {
+            throw 'Expected rcodesign 0.29.0 for Linux x86_64 (musl)'
         }
-        if ((Get-FileHash -LiteralPath $archive).Hash -ne '54bb500e2da7a8de02fcae0f331d1cac6e6d7173b4281042ff9c528ba3159aaa') {
-            throw 'apple-codesign archive checksum mismatch'
+    } else {
+        $signer = '.tools/apple-codesign-0.29.0-x86_64-pc-windows-msvc/rcodesign.exe'
+        if (-not (Test-Path -LiteralPath $signer)) {
+            New-Item -ItemType Directory -Force -Path '.tools' | Out-Null
+            $archive = '.tools/apple-codesign-0.29.0.zip'
+            if (-not (Test-Path -LiteralPath $archive)) {
+                Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip' -OutFile $archive
+            }
+            if ((Get-FileHash -LiteralPath $archive).Hash -ne '54bb500e2da7a8de02fcae0f331d1cac6e6d7173b4281042ff9c528ba3159aaa') {
+                throw 'apple-codesign archive checksum mismatch'
+            }
+            Expand-Archive -LiteralPath $archive -DestinationPath '.tools'
         }
-        Expand-Archive -LiteralPath $archive -DestinationPath '.tools'
-    }
-    if ((Get-FileHash -LiteralPath $signer).Hash -ne '4763d9e8a66a01a5cff91ad77071ec8a7032f2ebd103ba78fccddab397bb5dea') {
-        throw 'rcodesign checksum mismatch'
+        if ((Get-FileHash -LiteralPath $signer).Hash -ne '4763d9e8a66a01a5cff91ad77071ec8a7032f2ebd103ba78fccddab397bb5dea') {
+            throw 'rcodesign checksum mismatch'
+        }
     }
     go run ./scripts/macbundle "$dist-macOS分享包.zip" $version $signer
     Confirm-ToolSuccess 'macOS Universal 2 build and zip'

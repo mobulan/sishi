@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +24,7 @@ var bundled embed.FS
 
 type app struct {
 	store  *disk.Store
+	books  sync.Map
 	prices *market.Client
 	files  fs.FS
 	id     string
@@ -31,7 +33,7 @@ type app struct {
 	share  sharing
 }
 
-const release = "1.1.3"
+const release = "1.1.4"
 
 func respond(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -52,7 +54,24 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 func (a *app) handler(host, secret string, expires time.Time) http.Handler {
+	return a.bookHandler(host, secret, expires, "")
+}
+func (a *app) bookHandler(host, secret string, expires time.Time, sharedID string) http.Handler {
 	local := secret == "local"
+	withStore := func(fn func(http.ResponseWriter, *http.Request, *disk.Store)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			id := sharedID
+			if local {
+				id = r.Header.Get(bookHeader)
+			}
+			store := a.bookStore(id)
+			if store == nil {
+				fail(w, 404, "找不到该账本")
+				return
+			}
+			fn(w, r, store)
+		}
+	}
 	mux := http.NewServeMux()
 	static := http.FileServer(http.FS(a.files))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +87,8 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 	mux.HandleFunc("GET /api/ping", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{"id": a.id, "app": release, "local": local})
 	})
-	mux.HandleFunc("GET /api/book", func(w http.ResponseWriter, r *http.Request) {
-		s, e := a.store.Load()
+	mux.HandleFunc("GET /api/book", withStore(func(w http.ResponseWriter, r *http.Request, store *disk.Store) {
+		s, e := store.Load()
 		if e != nil && !errors.Is(e, disk.ErrDamaged) {
 			fail(w, 500, "无法读取本机账本，请检查 data 文件夹")
 			return
@@ -79,8 +98,8 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 			return
 		}
 		respond(w, 200, map[string]any{"version": s.Version, "book": s.Book, "local": local, "damaged": e != nil, "app": release, "storeID": a.id})
-	})
-	mux.HandleFunc("POST /api/book", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("POST /api/book", withStore(func(w http.ResponseWriter, r *http.Request, store *disk.Store) {
 		var input struct {
 			disk.Snapshot
 			Repair bool
@@ -89,7 +108,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 			fail(w, 400, "账本请求格式无效或体积过大")
 			return
 		}
-		s, e := a.store.Save(input.Snapshot, local && input.Repair)
+		s, e := store.Save(input.Snapshot, local && input.Repair)
 		switch {
 		case errors.Is(e, disk.ErrConflict):
 			fail(w, 409, e.Error())
@@ -100,7 +119,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 		default:
 			respond(w, 200, map[string]string{"version": s.Version})
 		}
-	})
+	}))
 	mux.HandleFunc("GET /api/search", func(w http.ResponseWriter, r *http.Request) {
 		list, e := a.prices.Search(r.Context(), r.URL.Query().Get("q"))
 		if e != nil {
@@ -143,6 +162,8 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 		respond(w, 200, s)
 	})
 	if local {
+		mux.HandleFunc("GET /api/books", a.listBooks)
+		mux.HandleFunc("POST /api/books", a.createBook)
 		mux.HandleFunc("POST /api/webdav", webdav)
 		mux.HandleFunc("POST /api/series", func(w http.ResponseWriter, r *http.Request) {
 			var s market.Series
@@ -166,21 +187,21 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 			book.Infer(r.Context(), a.prices)
 			respond(w, 200, book)
 		})
-		mux.HandleFunc("GET /api/backups", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("GET /api/backups", withStore(func(w http.ResponseWriter, r *http.Request, store *disk.Store) {
 			name := r.URL.Query().Get("name")
 			if name == "" {
-				respond(w, 200, a.store.List())
+				respond(w, 200, store.List())
 				return
 			}
-			v, e := a.store.Previous(name)
+			v, e := store.Previous(name)
 			if e != nil {
 				fail(w, 400, "无法读取该版备份")
 				return
 			}
 			respond(w, 200, v)
-		})
+		}))
 		mux.HandleFunc("GET /api/share", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, a.share.status()) })
-		mux.HandleFunc("POST /api/share", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST /api/share", withStore(func(w http.ResponseWriter, r *http.Request, store *disk.Store) {
 			var params struct {
 				IP     string
 				Enable bool
@@ -190,7 +211,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 				return
 			}
 			if params.Enable {
-				if err := a.openShare(params.IP); err != nil {
+				if err := a.openShare(params.IP, r.Header.Get(bookHeader)); err != nil {
 					fail(w, 400, err.Error())
 					return
 				}
@@ -198,7 +219,7 @@ func (a *app) handler(host, secret string, expires time.Time) http.Handler {
 				a.share.close()
 			}
 			respond(w, 200, a.share.status())
-		})
+		}))
 		mux.HandleFunc("POST /api/exit", func(w http.ResponseWriter, r *http.Request) {
 			respond(w, 200, true)
 			select {

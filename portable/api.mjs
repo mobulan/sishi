@@ -5,26 +5,44 @@ import {restoreSeries} from '../web/core/quotes.mjs'
 
 import {access,get,put} from '../web/storage.mjs'
 
-function writeBook(data) {
+// Keep the original IndexedDB keys intact. Book and snapshot keys are
+// scoped together, while public market data remains reusable across books.
+function listBooks(){
+  return access('readonly',(store,done)=>{
+    const list=[]
+    const req=store.openCursor(IDBKeyRange.bound('book','book/\uffff'))
+    req.onsuccess=()=>{
+      const cursor=req.result
+      if(!cursor)return done(list)
+      const {name,base}=cursor.value.book
+      list.push({id:cursor.key.slice(5),name,base})
+      cursor.continue()
+    }
+  })
+}
+function writeBook(data,id,create=false) {
+  const key=id?'book/'+id:'book'
+  const prefix=id?'books/'+id+'/snapshot/':'snapshot/'
+
   validate(data.book)
   return access('readwrite',(store,done,fail)=>{
-    const req=store.get('book')
+    const req=store.get(key)
     req.onsuccess=()=>{
       const old=req.result
-      if((old?.version??'empty')!==data.version){
+      if(create?old:(!old&&id)||(old?.version??'empty')!==data.version){
         const err=new Error('其他窗口已保存新记录，请重新载入')
         err.status=409;return fail(err)
       }
       const versions=old?.versions||[]
       if(old) {
         const date=new Date(Date.now()+28800000).toISOString().replaceAll('-','').replace('T','-').replaceAll(':','').replace('.','-').slice(0,-1)+'-'+uid()
-        store.put(old.book,'snapshot/'+date)
+        store.put(old.book,prefix+date)
         versions.unshift(date)
-        if(versions.length>30)store.delete('snapshot/'+versions.pop())
+        if(versions.length>30)store.delete(prefix+versions.pop())
       }
       const version=uid()
-      store.put({version,book:data.book,versions},'book')
-      done({version})
+      store.put({version,book:data.book,versions},key)
+      done({version,id})
     }
   })
 }
@@ -45,18 +63,25 @@ async function series(key,mode) {
   }
 }
 
-export async function localAPI(path,body,signal) {
+export async function localAPI(path,body,signal,id='') {
   const [route,query]=path.split('?'), q=new URLSearchParams(query)
+  check(!id||/^s[a-z0-9]+$/.test(id),'无效的账本编号')
+  if(route==='books')return body?writeBook(body,uid(),true):listBooks()
+  const key=id?'book/'+id:'book'
   if(route==='book'){
-    if(body)return writeBook(body)
-    const value=await get('book')
+    if(body)return writeBook(body,id)
+    const value=await get(key)
+    if(id&&!value)throw Object.assign(Error('找不到该账本'),{status:404})
     const version=value?.version||'empty'
     if(q.get('version')===version)return {version}
     return {book:value?.book||null,version,local:true,portable:true,app:SISHI_RELEASE}
   }
   if(route==='backups') {
-    if(q.has('name'))return get('snapshot/'+q.get('name'))
-    return (await get('book'))?.versions||[]
+    const versions=(await get(key))?.versions||[]
+    if(!q.has('name'))return versions
+    const name=q.get('name')
+    check(versions.includes(name),'无法读取该版备份')
+    return get((id?'books/'+id+'/snapshot/':'snapshot/')+name)
   }
   if(route==='series') {
     if(body) {

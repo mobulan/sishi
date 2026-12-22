@@ -96,6 +96,12 @@ export function openModal(title,body,opts={}) {
 export const confirmBox=(title,text,ok,fn,danger=false,back)=>openModal(title,`<div class="prose">${text}</div>`,
   {ok,submit:fn,danger,back,size:'small'})
 
+function resetMissingFilters(book){
+  if(S.txFilter&&S.txFilter!=='cash'&&!book.assets.some(a=>a.id===S.txFilter))S.txFilter=''
+  for(const key of ['group','chartGroup']){
+    if(S[key]&&!book.groups.some(g=>g.id===S[key]))S[key]=''
+  }
+}
 export async function save(next, message='已保存', opts={}) {
   if(S.writing)throw new Error('正在保存，请稍候')
   const view=replay(next,S.market,S.quotes)
@@ -108,7 +114,7 @@ export async function save(next, message='已保存', opts={}) {
       S.group='';S.chartGroup='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual';S.backtest=null
       if(location.hash)history.replaceState(null,'',location.pathname)
     }
-    if(S.group&&!next.groups.some(g=>g.id===S.group))S.group=''
+    resetMissingFilters(next)
     if(modal().open)closeModal()
     after();toast(message)
     if(!opts.fromCloud)S.onBookSaved?.()
@@ -125,26 +131,28 @@ export async function load(initial=false) {
     if(!S.conflict){S.conflict=true;toast('其他设备已更新账本，请关闭弹窗后刷新',true)}
     return
   }
-  S.conflict=false
-  S.local=response.local;S.app=response.app;S.version=response.version;S.damaged=response.damaged
-  S.storeID=response.storeID
-  S.book=response.book
+  // Publish the new version, book and view together. A form opened while
+  // loading prices must never save an old book with a newer version token.
+  const {book}=response,latest={}
+  let view=null,reason=''
   try{
-    // A historical sale of reinvested cash can depend on distributions. Load
-    // cached series before validating the replay, including on an offline restart.
-    if(S.book) {
-      const latest={}
-      await pool(S.book.assets.filter(a=>isCode(a.key)),async a=>{
+    if(book){
+      await pool(book.assets.filter(a=>isCode(a.key)),async a=>{
         let s
         try{s=await requestSeries(a.key,'cache')}catch{
-          if(S.book.events.some(e=>e.asset===a.id))try{s=await requestSeries(a.key)}catch{}
+          if(book.events.some(e=>e.asset===a.id))try{s=await requestSeries(a.key)}catch{}
         }
         if(s&&compatible(a,s))latest[a.key]=s
       })
-      S.market=latest
+      view=replay(book,latest,S.quotes)
     }
-    recalc()
-  }catch(e){S.damaged=true;S.book=null;S.reason=e.message}
+  }catch(e){reason=e.message}
+  if(!initial&&(S.writing||oldVersion!==S.version||modal().open))return
+  S.conflict=false
+  S.local=response.local;S.app=response.app;S.version=response.version
+  S.storeID=response.storeID;S.damaged=response.damaged||!!reason;S.reason=reason
+  S.book=reason?null:book;S.view=view;S.market=latest
+  if(S.book)resetMissingFilters(S.book)
   after()
   if(S.book)void refresh(false,false)
 }

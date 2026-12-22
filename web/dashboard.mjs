@@ -23,8 +23,11 @@ export function syncLabel() {
   const status=S.offline?'离线缓存':count?'部分行情待更新':!S.updated?(S.syncing?'更新中':'本地账本'):S.updated+' 更新'
   return `<button type="button" class="sync ${S.offline||count?'stale':''}" ${act('refresh')} title="刷新行情"><i></i>${status}${icon('refresh',14)}</button>`
 }
-export function topbar(title,actions='',suffix='') {
-  return `<div class="page-heading"><div class="page-title"><h1>${esc(title)}</h1>${suffix}</div><div class="actions">${actions}</div></div>`
+export function topbar(title,actions='',overview=false) {
+  const name=esc(S.book?.name)
+  const picker=S.book&&S.local?
+    `<button type="button" class="book-title" ${act('books')} title="账本管理" aria-label="${name}，切换或管理账本"><span>${name}</span>${icon('down',overview?20:16)}</button>`:''
+  return `<div class="page-heading"><div class="page-title"><h1>${overview&&picker?picker:esc(title)}</h1>${overview?syncLabel():picker}</div><div class="actions">${actions}</div></div>`
 }
 
 export const percentTick=(v,step)=>pct(v,false,Math.min(3,columnDigits([step*100])))
@@ -263,7 +266,7 @@ function holdings() {
 export function dashboard() {
   const due=sum(S.book.plans.filter(p=>p.active).map(p=>schedule(S.book,p).due.length))
   const top=topbar(S.book.name,btn('rebalance','智能调仓','outline','swap')+
-    btn('record','记一笔','primary desktop','plus'),syncLabel())
+    btn('record','记一笔','primary desktop','plus'),true)
   return `${top}
     ${due?`<a class="reminder" href="#plans">${icon('calendar')} 有 ${due} 期定投待确认 ${icon('right',16)}</a>`:''}
     ${orderNotice('single')}
@@ -274,7 +277,7 @@ export function dashboard() {
 
 export function welcome() {
   if(S.damaged)return `<section class="card welcome"><h1>账本暂时无法读取</h1>${note(esc(S.reason||'已保留原文件。可在电脑上恢复历史版本或导入备份。'),'warn')}
-    ${S.local?btn('previous','从历史版本恢复','primary','clock')+btn('restore','导入备份','outline','upload'):''}</section>`
+    ${S.local?btn('books','账本管理','outline','book')+btn('previous','从历史版本恢复','primary','clock')+btn('restore','导入备份','outline','upload'):''}</section>`
   return `<section class="card welcome">
     <div class="welcome-mark"><img width="52" height="52" src="./icon.svg" alt=""></div>
     <h1>开始记录你的组合</h1>

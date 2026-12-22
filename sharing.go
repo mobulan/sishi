@@ -16,10 +16,10 @@ import (
 
 type sharing struct {
 	sync.Mutex
-	srv          *http.Server
-	ip, link, qr string
-	until        time.Time
-	timer        *time.Timer
+	srv                *http.Server
+	ip, link, qr, book string
+	until              time.Time
+	timer              *time.Timer
 }
 
 func ips() []string {
@@ -54,7 +54,7 @@ func ips() []string {
 func (s *sharing) status() map[string]any {
 	s.Lock()
 	defer s.Unlock()
-	return map[string]any{"ips": ips(), "active": s.srv != nil, "ip": s.ip, "link": s.link, "qr": s.qr, "until": s.until.In(time.Local).Format("15:04")}
+	return map[string]any{"ips": ips(), "active": s.srv != nil, "book": s.book, "ip": s.ip, "link": s.link, "qr": s.qr, "until": s.until.In(time.Local).Format("15:04")}
 }
 func (s *sharing) closeLocked() {
 	if s.timer != nil {
@@ -75,7 +75,7 @@ func (s *sharing) active() bool {
 	defer s.Unlock()
 	return s.srv != nil && time.Now().Before(s.until)
 }
-func (a *app) openShare(ip string) error {
+func (a *app) openShare(ip, book string) error {
 	if !slices.Contains(ips(), ip) {
 		return errors.New("未找到可用的局域网地址，请检查 Wi-Fi")
 	}
@@ -83,12 +83,12 @@ func (a *app) openShare(ip string) error {
 	if e != nil {
 		return errors.New("局域网监听失败，请检查网络或更换网卡")
 	}
-	return a.servePhone(ip, ln, 2*time.Hour)
+	return a.servePhone(ip, ln, 2*time.Hour, book)
 }
 
 // The listener is already bound to a single selected interface. Tests can
 // exercise the same lifecycle on loopback without exposing a user's network.
-func (a *app) servePhone(ip string, ln net.Listener, ttl time.Duration) error {
+func (a *app) servePhone(ip string, ln net.Listener, ttl time.Duration, book string) error {
 	s := &a.share
 	s.Lock()
 	defer s.Unlock()
@@ -101,7 +101,8 @@ func (a *app) servePhone(ip string, ln net.Listener, ttl time.Duration) error {
 	}
 	s.closeLocked()
 	s.until = time.Now().Add(ttl)
-	srv := server(a.handler(ln.Addr().String(), secret, s.until))
+	s.book = book
+	srv := server(a.bookHandler(ln.Addr().String(), secret, s.until, book))
 	s.ip = ip
 	s.link = link
 	s.qr = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)

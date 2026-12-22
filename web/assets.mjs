@@ -1,6 +1,8 @@
-import {S,copyBook,setActions,save,openModal,confirmBox,showError,requestSeries,modal,nextDay} from './state.mjs'
+import {S,copyBook,setActions,save,openModal,requestSeries} from './state.mjs'
+import {removalImpact,removeAsset} from './removal.mjs'
+import {replay} from './core/ledger.mjs'
 import {api} from './api.mjs'
-import {assetFor,categorize,uid,round,today,monthShift,exchange,types,unit,actions} from './core/base.mjs'
+import {assetFor,categorize,round,today,monthShift,exchange,types,unit,actions} from './core/base.mjs'
 import {esc,$,act,btn,icon,select,input,num,holdingCostInput,fmt,money,price,pct,note,tag,code,empty,amountStat,trend,qty,columnDigits,segment,portfolioSymbol,sourceLabel} from './ui.mjs'
 import {bindSearch,searchBox} from './search.mjs'
 import {lineChart} from './charts.mjs'
@@ -43,12 +45,15 @@ function custom() {
       const kind=form.elements.kind
       kind.onchange=()=>{
         $('#code-fields').hidden=kind.value==='manual'
+        form.elements.code.disabled=kind.value==='manual'
         form.elements.code.required=kind.value!=='manual'
         form.elements.exchange.parentElement.hidden=!['stock','etf'].includes(kind.value)
       }
     },submit:fd=>{
       const kind=fd.get('kind')
+      if(!fd.get('name').trim())throw Error('请填写标的名称')
       const key=kind==='manual'?null:(['etf','stock'].includes(kind)?fd.get('exchange'):'f')+fd.get('code')
+      if(key&&S.book.assets.some(a=>a.key===key))throw Error('此代码已添加，请在持仓中编辑')
       assetForm({kind,name:fd.get('name').trim(),key},null,()=>custom())
     }})
 }
@@ -74,7 +79,6 @@ function assetForm(item,existing=null,back,warning='') {
   const original=series?.points.findLast(p=>p.d<=book.base)
   const isMoney=a.kind==='money'
   const canOpen=!book.archive.length
-  const allowRemove=existing&&!a.qty&&!a.basis&&!a.opening && !book.events.some(e=>e.asset===a.id) && !book.plans.some(p=>p.asset===a.id) && !book.draft?.events.some(e=>e.asset===a.id) && !book.pendingBuys?.some(e=>e.asset===a.id) && !book.pendingSells?.some(e=>e.asset===a.id)
   const value=isMoney?1:(a.price||original?.p||(!existing && book.base===today()?last?.p:0)||'')
   const first=canOpen&&!existing
   const fromOld=existing && a.inferred
@@ -100,7 +104,7 @@ function assetForm(item,existing=null,back,warning='') {
       '<div class="hint">期初前卖过一部分时，可填 '+book.base+' 剩余份额对应的含费成本。已反映在期初的卖出无需再记。</div>':''}
     ${a.kind==='manual'&&!canOpen?num('manual','当前单价',lookup(a.id)?.price||0,'min="0"'):''}`,
     {ok:existing?'保存修改':'添加标的',back:back||(existing?()=>detail(existing):()=>find(previousQuery)),
-      footer:allowRemove?btn('remove-asset','移除标的','link danger-text','trash',a.id):'',
+      footer:existing?btn('remove-asset','删除标的','link danger-text','trash',a.id):'',
       mount:form=>{
         if(canOpen){
           const el=form.elements
@@ -139,7 +143,7 @@ function detail(id,period='3') {
   const digits=columnDigits(trades.map(e=>e.qty),2)
   const checked=a.checkedBalance
   openModal(a.name,`<div class="split"><div class="row-gap">${portfolioSymbol(S.book,a.group)}<div><b>${esc(code(a))}　${esc(titleFor(a))}</b><small class="subtext">${esc(a.source)}　${esc(a.markDate||'无有效行情')} ${esc(a.quote?.t)}</small></div></div>
-    ${btn('edit-asset','编辑','small-outline','edit',id)}</div>
+    <div class="actions">${btn('edit-asset','编辑','small-outline','edit',id)}${btn('remove-asset','删除','link danger-text','trash',id)}</div></div>
     ${a.inferred?`<div class="panel split"><span class="hint">${a.pending?'期初价格缺失':'期初份额由工作簿市值推算'}</span>${btn('calibrate','核对份额','link')}</div>`:''}
     <div class="fields panel">
       ${amountStat('持有市值（元）',money(a.value))}
@@ -196,12 +200,30 @@ async function loadMinutes(a) {
     mountCharts()
   }catch{plot.innerHTML=empty('该标的当前没有可用的分时数据，可切换至历史净值')}
 }
+function confirmRemoval(id){
+  const back=()=>detail(id)
+  let impact,preview
+  try{
+    impact=removalImpact(S.book,id)
+    preview=replay(removeAsset(S.book,id,true),S.market,S.quotes)
+  }catch(e){
+    return openModal('暂时无法删除',note(esc(e.message),'warn'),{size:'small',back,footer:btn('close','知道了','outline')})
+  }
+  const {opening,events,plans,orders,prices}=impact
+  const linked=events+plans+orders
+  const items=[opening&&'期初持仓和净投入',events&&events+' 条流水',plans&&plans+' 个定投计划',
+    orders&&orders+' 笔买卖待办',prices&&prices+' 条手动报价'].filter(Boolean)
+  openModal('删除标的',`<div class="prose">从「${esc(S.book.name)}」删除「${esc(lookup(id).name)}」${items.length?'，同时删除'+items.join('、'):''}。</div>
+    ${opening||linked?`<div class="panel stack tight">
+      <div class="split">删除后总资产<b>${money(preview.total)} 元</b></div>
+      <div class="split">删除后净投入<b>${money(preview.capital)} 元</b></div>
+      <div class="split">删除后可用余额<b>${money(preview.cash)} 元</b></div></div>
+      ${note('删除会重算历史。若要保留收益记录，请用「卖出」记录清仓。此操作不会在交易平台卖出。','warn')}`:''}
+    ${linked?'<label class="checkline"><input name="confirmed" type="checkbox" required>我确认一并删除以上关联记录</label>':''}`,
+    {size:'small',ok:'确认删除',danger:true,back,submit:fd=>save(removeAsset(S.book,id,fd.has('confirmed')),'已删除标的',{refresh:true})})
+}
 setActions({
   find:()=>find(),custom,choose,asset:detailWrapper,'edit-asset':id=>assetForm(lookup(id),id),
-  'remove-asset':id=>confirmBox('移除标的','移除 '+esc(lookup(id).name)+' 及其手动报价？', '移除',async()=>{
-    const b=copyBook()
-    b.assets=b.assets.filter(a=>a.id!==id);b.prices=b.prices.filter(p=>p.asset!==id)
-    await save(b,'已移除标的')
-  },true,()=>detail(id))
+  'remove-asset':confirmRemoval
 })
 function detailWrapper(id){detail(id)}

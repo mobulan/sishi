@@ -1,12 +1,12 @@
 import {S,setActions,openModal,closeModal,toast,save,modal} from './state.mjs'
-import {api} from './api.mjs'
+import {api,bookID} from './api.mjs'
 import {get,put} from './storage.mjs'
 import {fullBackup,prepareBackup} from './backup.mjs'
 import {btn,note,input,esc,download,$} from './ui.mjs'
 import {requireThat as check,today} from './core/base.mjs'
 import {credentials,relayURL,setupKey,exchange,hash,bookHash,seal,unseal,direction,switchDirectory} from './core/webdav.mjs'
 
-const slot=()=>S.portable?'dav:portable':'dav:desktop:'+S.storeID
+const slot=()=>(S.portable?'dav:portable':'dav:desktop:'+S.storeID)+(bookID?':'+bookID:'')
 const supported=()=>S.local&&!S.damaged&&(!S.portable||location.protocol==='https:'||location.hostname==='127.0.0.1')
 let timer,busy=false,problem=''
 function status(label,error='') {
@@ -153,7 +153,7 @@ async function settings() {
   openModal('WebDAV 账本同步',`
     <div class="stack">
     ${input('url','WebDAV 目录地址','','type="url" placeholder="https://example.com/dav/" autocapitalize="none" required')}
-    <small>请填写已存在的 HTTPS 目录。四时会在其中创建 SiShi 文件夹。</small>
+    <small>每本账请使用不同的 HTTPS 目录，先在服务器上建好目录。四时会在其中创建 SiShi 文件夹。</small>
     ${S.portable?`<details class="paste-import"><summary>无法跨域直连？设置个人中转（可选）</summary>
     ${note('中转能读取 WebDAV 密码，请只用自己部署的地址。把下方脚本部署到自己的 Cloudflare Worker，将变量 DAV_URL 设为上面填写的目录地址。自托管网页另设 APP_ORIGIN 为网页来源。','warn')}
     ${btn('cloud-script','下载个人中转脚本','link','download')}

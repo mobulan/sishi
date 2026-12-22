@@ -1,5 +1,6 @@
 import {S,copyBook,setActions,save,openModal,confirmBox,closeModal,toast,showError,modal} from './state.mjs'
-import {api} from './api.mjs'
+import {api,bookID,switchBook} from './api.mjs'
+import {validate} from './core/validation.mjs'
 import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {fullBackup,prepareBackup} from './backup.mjs'
 import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,columnDigits,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
@@ -11,6 +12,7 @@ function settings() {
   openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
   <div class="split theme-choices"><b>外观</b>${segment('appearance',[['system','跟随系统'],['light','浅色'],['dark','深色']],document.documentElement.dataset.appearance)}</div>
   <div class="menu">
+  ${S.local?menuEntry('books','book','账本管理','新建、切换或重命名账本'):''}
   ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
   ${menuEntry('sources','refresh','行情与手动报价')}
@@ -23,10 +25,36 @@ function settings() {
   ${S.local&&!S.portable?menuEntry('exit','power',macApp?'退出四时':'关闭本机服务','','','danger-text'):''}
   </div><div class="version">四时 v${esc(S.app)}　${S.portable?'本地副本在当前浏览器，请定期备份':macApp?'默认目录 ~/Library/Application Support/四时/data':'数据保存在电脑的 data 目录'}</div>`)
 }
-function targets(create=false) {
+async function books(){
+  const token=S.dialog
+  const list=await api('books')
+  if(S.dialog!==token)return
+  const others=list.filter(b=>b.id!==bookID)
+  openModal('账本管理',`
+    ${S.book?`<div class="panel split"><div><b>${esc(S.book.name)}</b><small class="subtext">当前账本 · ${S.book.base} 起</small></div>
+      ${btn('rename-book','重命名','small-outline','edit')}</div>`:''}
+    ${others.length?`<div><h3>切换账本</h3><div class="menu">${others.map(b=>menuEntry('switch-book','book',b.name,
+      (b.base?b.base+' 起 · ':'')+(b.id?b.id.slice(-6):'初始账本'),b.id)).join('')}</div></div>`:''}
+    ${note('每本账独立保存持仓、流水和历史版本。导入、导出和 WebDAV 同步只作用于当前账本。换账前请确认同步已完成。')}`,
+    {size:'small',footer:btn('new-book','新建账本','primary','plus')})
+}
+async function checkName(name,creating=false){
+  if(!name)throw Error('请输入账本名称')
+  if((await api('books')).some(b=>b.name===name&&(creating||b.id!==bookID)))throw Error('已有同名账本，请换一个名称')
+}
+function renameBook(){
+  openModal('重命名账本',input('name','账本名称',S.book.name,'required maxlength="40"'),
+    {size:'small',back:books,ok:'保存名称',mount:form=>form.elements.name.select(),submit:async(fd,form)=>{
+      const name=fd.get('name').trim()
+      await checkName(name)
+      if(form.isConnected)await save({...S.book,name},'账本已重命名')
+    }})
+}
+function targets(create=false,additional=false) {
   const book=create?blankBook():copyBook()
-  openModal(create?'创建组合':'目标与规则',`<div class="fields">
-    ${input('name','组合名称',book.name,'required maxlength="40"','full')}
+  if(additional)book.name=''
+  openModal(additional?'新建账本':create?'创建组合':'目标与规则',`<div class="fields">
+    ${input('name',additional?'账本名称':'组合名称',book.name,'required maxlength="40"','full')}
     ${!book.archive.length?dateField('base','期初日期',book.base)+num('cash','期初可用余额（元）',book.cash,'min="0"'):''}
     ${num('threshold','再平衡阈值（百分点）',round(book.threshold*100,6),'min="0" max="100"')}
     ${num('rf','年化无风险利率（%）',round(book.rf*100,6),'min="-50" max="100"')}
@@ -36,7 +64,7 @@ function targets(create=false) {
     <div class="stack tight" id="group-list"></div>
     <div class="split">${btn('plus-group','添加类别','quiet','plus')}<b id="weight-total"></b></div>
     ${note(create?'建议将期初设为首次建仓日。已有持仓可以按份额和净投入录入。':'单类偏差严格大于阈值时提示再平衡。无风险利率仅用于夏普比率。已有历史的类别会保留，可将目标设为 0。')}`,
-    {ok:create?'创建组合':'保存规则',mount(form){
+    {back:additional?books:undefined,ok:additional?'创建并切换':create?'创建组合':'保存规则',mount(form){
       const list=$('#group-list',form)
       function total() {
         const n=sum(all('[name=target]',list).map(el=>Number(el.value)))
@@ -71,6 +99,20 @@ function targets(create=false) {
       book.groups=all('[data-group]',form).map(el=>({id:el.dataset.group,name:$('[name=category]',el).value.trim(),target:+$('[name=target]',el).value/100}))
       book.threshold=+fd.get('threshold')/100;book.rf=+fd.get('rf')/100
       if(!book.archive.length){book.base=fd.get('base');book.cash=+fd.get('cash')}
+      if(additional){
+        validate(book)
+        S.writing=true
+        try{
+          await checkName(book.name,true)
+          const {id}=await api('books',{book})
+          switchBook(id)
+        }finally{S.writing=false}
+        return
+      }
+      if(!create&&S.local&&book.name!==S.book.name){
+        await checkName(book.name)
+        if(!form.isConnected)return
+      }
       S.backtest=null
       await save(book,create?'组合已创建':'组合规则已保存')
       if(create)S.actions.find()
@@ -163,6 +205,12 @@ function threshold() {
 async function share() {
   const status=await api('share')
   const connected=status.active
+  if(connected&&status.book!==bookID){
+    return confirmBox('其他账本正在共享','当前链接仍指向开启共享时的账本。如需共享当前账本，请先关闭旧链接。','关闭旧链接',async()=>{
+      await api('share',{enable:false})
+      await share()
+    },true)
+  }
   openModal('手机访问',`${connected?
     `<div class="center"><h3>用同一 Wi-Fi 下的手机扫码</h3><p class="hint">电脑保持运行，本次连接于 ${esc(status.until)} 到期</p></div>
     <img class="qr" alt="手机访问二维码" src="${esc(status.qr)}">
@@ -178,7 +226,8 @@ async function share() {
 
 function backup() {
   const data=fullBackup()
-  download('四时备份-'+today()+'.json',JSON.stringify(data))
+  const name=S.book.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_')
+  download('四时备份-'+name+'-'+today()+'.json',JSON.stringify(data))
   toast('已导出含个人持仓的备份，请妥善保管')
 }
 async function previous() {
@@ -240,7 +289,9 @@ function pickFile(excel=false) {
   }})
 }
 async function previewImport(data,title) {
+  const token=S.dialog
   const {book:b,market,summary}=await prepareBackup(data)
+  if(token!==S.dialog)return
   const pending=b.assets.filter(a=>a.pending).length
   openModal(title,`<div class="panel stack"><h3>${esc(b.name)}</h3>
     <div class="fields">${amountStat('期初日期',esc(b.base))}${amountStat('历史快照',b.archive.length+' 条')}
@@ -250,7 +301,7 @@ async function previewImport(data,title) {
     ${amountStat('净投入',money(summary.capital))}${amountStat('按现有报价估值',money(summary.total))}</div></div>
     ${pending?note(pending+' 项缺少期初净值，将暂按原市值保留，导入后请核对。','warn'):''}
     ${b.assets.some(a=>a.inferred)?note('工作簿没有实际份额，已按期初市值推算。请在导入后核对。'):''}
-    ${S.book||S.damaged?note('确认后会替换当前账本，原有文件会在本机保留副本。若已开启同步，此修改也会同步到 WebDAV。','warn'):''}`,
+    ${S.book||S.damaged?note('确认后会替换当前账本'+(S.book?'「'+esc(S.book.name)+'」':'')+'，本机会保留原版副本。若已开启同步，此修改也会同步到 WebDAV。','warn'):''}`,
     {ok:'确认导入',submit:async()=>{
       const old=S.market,oldQuotes=S.quotes
       S.market=market;S.quotes={}
@@ -269,7 +320,8 @@ function quit() {
   },true,settings)
 }
 
-setActions({settings,targets:()=>targets(),new:()=>targets(true),method,calibrate,threshold,sources,share,
+setActions({settings,books,'rename-book':renameBook,'new-book':()=>targets(true,true),'switch-book':id=>switchBook(id),
+  targets:()=>targets(),new:()=>targets(true),method,calibrate,threshold,sources,share,
   backup,previous,restore:()=>pickFile(),excel:()=>pickFile(true),exit:quit,
   'manual-price':manualPrice,'preview-backup':async name=>previewImport({book:await api('backups?name='+encodeURIComponent(name))},'恢复此版本'),
   'refresh-close':()=>{closeModal();return S.actions.refresh()},

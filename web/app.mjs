@@ -1,3 +1,4 @@
+import {selectInitialBook,bookID,switchBook} from './api.mjs'
 import {S,enterPage,setActions,after,load,refresh,refreshWaiting,closeModal,modal,showError} from './state.mjs'
 import {$,esc,icon,btn,note} from './ui.mjs'
 import {header,navigation,welcome,dashboard,bindAllocation,selectGroup} from './dashboard.mjs'
@@ -55,10 +56,12 @@ window.addEventListener('hashchange',()=>enterPage(location.hash.slice(1)))
 window.addEventListener('unhandledrejection',e=>showError(e.reason))
 async function start() {
   try {
+    await selectInitialBook()
     await load(true)
     startCloud()
     if(location.hash)enterPage(location.hash.slice(1))
   } catch(e) {
+    if(bookID&&e.status===404)return switchBook('')
     $('#app').innerHTML=`<div class="wrap"><section class="card welcome"><h2>暂时无法连接</h2>${note(esc(e.message),'warn')}${btn('reload','重试','primary','refresh')}</section></div>`
     return
   }
