@@ -1,0 +1,47 @@
+name: Publish 四时 1.1.4
+on:
+  push:
+    branches: ['codex/publish-114']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'mobulan/sishi'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TARGET: '6e7cca0c1e7cfa93ab2b1be71a3c536fcaad0cba'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build checked packages from main
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne $env:TARGET) { throw 'Wrong commit' }
+          if ((Get-Content -Raw package.json | ConvertFrom-Json).version -ne '1.1.4') { throw 'Wrong version' }
+          ./scripts/build.ps1 -WithSource
+      - name: Check main, create tag and publish assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ((gh api repos/mobulan/sishi/commits/main --jq .sha) -ne $env:TARGET) { throw 'main moved' }
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item 'dist/四时-1.1.4-通用分享包.zip' release/sishi-1.1.4-windows-x64.zip
+          Copy-Item 'dist/四时-1.1.4-macOS分享包.zip' release/sishi-1.1.4-macos-universal.zip
+          Copy-Item 'dist/四时-1.1.4-PWA.zip' release/sishi-1.1.4-pwa.zip
+          Copy-Item 'dist/四时-1.1.4-源码.zip' release/sishi-1.1.4-source.zip
+          Copy-Item 'dist/四时随身版.html' release/sishi-1.1.4.html
+          Copy-Item dist/sishi-webdav-worker.mjs release/sishi-1.1.4-webdav-worker.mjs
+          $assets = Get-ChildItem release -File
+          $assets | ForEach-Object { "$((Get-FileHash $_.FullName).Hash)  $($_.Name)" } | Set-Content release/SHA256SUMS.txt -Encoding utf8NoBOM
+          $files = (Get-ChildItem release -File).FullName
+          gh release create v1.1.4 --target $env:TARGET --title '四时 1.1.4 · 多账本与标的删除' --notes-file docs/1.1.4.md @files
