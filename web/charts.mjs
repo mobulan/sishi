@@ -1,8 +1,12 @@
 import {esc,fmt,columnDigits,money,sensitive,groupColor,act} from './ui.mjs'
-import {clamp} from './core/base.mjs'
+import {clamp,days} from './core/base.mjs'
 
 let sequence=0
 const charts=new Map()
+let dismissChart=null
+if(typeof document!=='undefined'&&document.addEventListener){
+  document.addEventListener('pointerdown',e=>{if(dismissChart&&!e.target.closest?.('.plot'))dismissChart()})
+}
 const resize=new ResizeObserver(entries=>{
   for(const {target} of entries) {
     const spec=charts.get(target.dataset.chart)
@@ -56,10 +60,12 @@ function draw(el,{rows,series,opts}) {
     grid.push(`<line x1="${left}" x2="${right}" y1="${y}" y2="${y}" stroke="${Math.abs(v)<1e-9?'var(--zero)':'var(--grid)'}" stroke-dasharray="3.5 4"/>${opts.hidden?'':`<text x="${left-9}" y="${y+4}" text-anchor="end">${esc(label)}</text>`}`)
   }
   const count=Math.min(w<305?3:w<400?4:w<620?5:6,rows.length)
+  const crossYear=rows[0].d.length===10&&rows.at(-1).d.length===10&&
+    rows[0].d.slice(0,4)!==rows.at(-1).d.slice(0,4)&&days(rows[0].d,rows.at(-1).d)>300
   for(let j=0;j<count;j++) {
     const i=Math.round(j*(rows.length-1)/(count-1))
     const d=rows[i].d
-    const label=opts.label?opts.label(d):d.length===10?(rows[0].d.slice(0,4)!==rows.at(-1).d.slice(0,4) && rows.length>365?d.slice(2,7).replace('-','/'):d.slice(5).replace('-','/')):d
+    const label=opts.label?opts.label(d):d.length===10?(crossYear?d.slice(2,7).replace('-','/'):d.slice(5).replace('-','/')):d
     grid.push(`<text x="${xAt(i)}" y="${h-4}" text-anchor="${!j?'start':j===count-1?'end':'middle'}">${esc(label)}</text>`)
   }
   let gid='gradient'+el.dataset.chart
@@ -80,12 +86,19 @@ function draw(el,{rows,series,opts}) {
   el.innerHTML=`<svg width="${w}" height="${h}" aria-hidden="true">${grid.join('')}${paths.join('')}</svg><div class="tracker" hidden></div><div class="chart-tip" hidden></div>`
   const tip=el.querySelector('.chart-tip'),track=el.querySelector('.tracker')
   let index=rows.length-1
+  const hide=()=>{
+    tip.hidden=track.hidden=true
+    if(dismissChart===hide)dismissChart=null
+    opts.inspect?.(el,rows.at(-1))
+  }
   function show(i) {
     index=clamp(i,0,rows.length-1)
     const x=xAt(index),row=rows[index]
     track.hidden=false
     track.style.cssText=`left:${x}px;top:${top}px;height:${height}px`
     track.innerHTML=series.filter(s=>Number.isFinite(s.get(row))).map(s=>`<i style="top:${yAt(s.get(row))-top}px;background:${s.color||'var(--curve)'}"></i>`).join('')
+    if(dismissChart&&dismissChart!==hide)dismissChart()
+    dismissChart=hide
     if(opts.inspect){opts.inspect(el,row);return}
     tip.innerHTML=`<b>${esc(row.d)}${row.estimated?'　估算':''}</b>`+series.map(s=>{
       const v=s.get(row)
@@ -99,24 +112,21 @@ function draw(el,{rows,series,opts}) {
   const move=e=>show(Math.round((e.clientX-el.getBoundingClientRect().left-left)/width*(rows.length-1)))
   el.onpointermove=move
   el.onpointerdown=move
-  el.onblur=el.onpointercancel=()=>{
-    tip.hidden=track.hidden=true
-    opts.inspect?.(el,rows.at(-1))
-  }
+  el.onblur=el.onpointercancel=hide
   opts.inspect?.(el,rows.at(-1))
-  el.onpointerleave=e=>{if(e.pointerType!=='touch')el.onblur()}
+  el.onpointerleave=e=>{if(e.pointerType!=='touch')hide()}
   el.onkeydown=e=>{
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1))}
-    if(e.key==='Escape')el.onblur()
+    if(e.key==='Escape')hide()
   }
 }
 
-export function spark(values) {
+export function spark(values,neutral=false) {
   if(values.length<2)return '<span class="muted">—</span>'
   const min=Math.min(...values),max=Math.max(...values)
   const y=v=>max===min?15:27-(v-min)/(max-min)*24
   const d=values.map((v,i)=>(i?'L':'M')+(i*90/(values.length-1)).toFixed(1)+','+y(v).toFixed(1)).join('')
-  const color=values.at(-1)>values[0]?'var(--gain)':values.at(-1)<values[0]?'var(--loss)':'var(--muted)'
+  const color=neutral?'var(--curve)':values.at(-1)>values[0]?'var(--gain)':values.at(-1)<values[0]?'var(--loss)':'var(--muted)'
   return `<svg width="92" height="31" class="spark" viewBox="-1 0 92 31" aria-hidden="true"><path d="${d}V31H0Z" fill="${color}" opacity=".065"/><path d="${d}" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" fill="none"/></svg>`
 }
 const outer=86,inner=outer*48/73

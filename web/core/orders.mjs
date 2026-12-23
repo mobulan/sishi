@@ -49,8 +49,9 @@ export function orderStatus(order,asset,series,asOf=today()){
     return {...details,ready:true,net}
   }
   const qty=buyFromAmount(asset,amount,point.p,fee).qty
-  if(!qty)return wait('不足最小份额，请核对回单')
-  return {ready:true,earliest,navDate:point.d,price:point.p,qty,rolled:point.d!==earliest}
+  const details={earliest,navDate:point.d,price:point.p,rolled:point.d!==earliest}
+  if(!qty)return {...details,ready:false,reason:'不足最小份额，请核对回单'}
+  return {...details,ready:true,qty}
 }
 
 export function orderList(book,market,asOf=today()){

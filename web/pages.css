@@ -5,10 +5,13 @@
 .summary-grid .stat strong {font-size:23px}
 .book-list {overflow:hidden}
 .book-list .section-heading,.analysis-heading {padding:21px 26px}
-.filter-line {display:flex;align-items:center;justify-content:space-between;padding:0 26px 16px;color:var(--sub);font-size:13px}
-.filter {max-width:270px}
+.filter-line {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 26px 16px;color:var(--sub);font-size:13px}
+.filter-controls {display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.filter {width:auto;min-width:130px;max-width:220px}
+.filter-type {min-width:110px;max-width:140px}
+.filter-search {min-width:150px;max-width:210px}
 .filter>span {display:none}
-.filter select {font-size:13px;padding:6px 10px;min-height:34px}
+.filter select,.filter input[type=search] {font-size:13px;padding:6px 10px;min-height:34px;height:34px}
 .event-row,.flow-row,.snapshot-label {display:grid;align-items:center;gap:15px;width:100%;padding:15px 26px;text-align:left;min-height:68px;border-bottom:1px solid var(--line);font-size:14px}
 .event-row {grid-template-columns:112px 82px minmax(125px,2fr) 1fr 1fr 18px}
 .tx-count,.tx-money,.snapshot-label>span:not(:first-child) {text-align:right}
@@ -43,9 +46,11 @@
   .book-list .section-heading,.analysis-heading {padding:16px}
   .book-list .section-heading .seg button {font-size:12px;padding:5px 9px}
   .book-list .section-heading .hint {font-size:10px}
-  .filter-line {padding:0 16px 10px;font-size:12px}
-  .filter {width:67%}
-  .filter select {font-size:13px;min-height:33px;padding:6px!important}
+  .filter-line {padding:0 16px 12px;font-size:12px;gap:8px}
+  .filter-controls {width:100%;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.9fr);gap:7px}
+  .filter,.filter-type,.filter-search {width:100%;min-width:0;max-width:none}
+  .filter-search {grid-column:1/-1}
+  .filter select,.filter input[type=search] {font-size:16px;min-height:38px;height:38px;padding:6px 9px!important}
   .event-row,.modal-body .event-row {grid-template-columns:auto minmax(0,1fr) auto;gap:5px 9px;padding:14px 15px;min-height:70px;font-size:13px}
   .modal-body .event-row {padding:9px 0}
   .event-row .day {grid-row:2;grid-column:1/3;font-size:11px;color:var(--sub)}
@@ -125,7 +130,7 @@
 .matrix td b {font-size:17px}
 .matrix td small {font-size:11px;opacity:.8}
 .heat-legend {display:flex;gap:6px;align-items:center;color:var(--sub);font-size:12px}
-.heat-legend i {display:block;width:110px;height:7px;border-radius:20px;background:linear-gradient(90deg,#4e70bd,#edf2f1,#0f765d)}
+.heat-legend i {display:block;width:110px;height:7px;border-radius:20px;background:linear-gradient(90deg,#4e70bd,var(--card),#0f765d);border:1px solid var(--line)}
 .weight {font-size:12px;display:inline-flex;align-items:center;gap:6px}
 .back-params {margin-bottom:19px}
 .back-params .actions {flex:none}

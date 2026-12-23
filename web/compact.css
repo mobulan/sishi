@@ -110,8 +110,12 @@
   .legend-dot {width:8px;height:8px}
   .tr {grid-template-columns:minmax(95px,1.55fr) minmax(70px,.96fr) minmax(62px,.85fr);gap:8px;padding:0 16px;min-height:65px}
   .table-header,.tr .quote-cell,.tr .profit,.tr .open-row {display:none}
-  .mobile-header {display:grid!important;grid-template-columns:minmax(95px,1.55fr) minmax(70px,.96fr) minmax(62px,.85fr);padding:7px 16px;gap:8px;background:var(--faint);color:var(--sub);font-size:11px;text-align:right}
+  .holdings.show-profit .tr .daily {display:none}
+  .holdings.show-profit .tr .profit {display:block}
+  .mobile-header {display:grid!important;grid-template-columns:minmax(95px,1.55fr) minmax(70px,.96fr) minmax(62px,.85fr);align-items:center;padding:7px 16px;gap:8px;background:var(--faint);color:var(--sub);font-size:11px;text-align:right}
   .mobile-header span:first-child{text-align:left}
+  .col-toggle {justify-content:flex-end;gap:3px;font-size:11px;font-weight:560;color:var(--brand);min-height:22px;white-space:nowrap}
+  .cleared-holdings>summary {padding:10px 16px;font-size:12px}
   .asset-name .symbol {display:none}
   .holding b {font-size:13px;letter-spacing:-.2px}
   .holding small {font-size:11px}
@@ -147,6 +151,7 @@
   .alloc-row>span:first-child {gap:4px}
   .section-heading .quiet .ico,.section-heading .count {display:none}
   .tr,.mobile-header {padding-left:12px;padding-right:12px;gap:6px}
+  .cleared-holdings>summary {padding:10px 12px}
   .holding b {font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){

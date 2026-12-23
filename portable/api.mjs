@@ -14,8 +14,10 @@ function listBooks(){
     req.onsuccess=()=>{
       const cursor=req.result
       if(!cursor)return done(list)
-      const {name,base}=cursor.value.book
-      list.push({id:cursor.key.slice(5),name,base})
+      if(cursor.key==='book'||cursor.key.startsWith('book/')){
+        const {name,base}=cursor.value.book
+        list.push({id:cursor.key.slice(5),name,base})
+      }
       cursor.continue()
     }
   })
@@ -46,6 +48,33 @@ function writeBook(data,id,create=false) {
     }
   })
 }
+function deleteBook(id) {
+  check(!id||/^s[a-z0-9]+$/.test(id),'无效的账本编号')
+  const key=id?'book/'+id:'book'
+  const prefix=id?'books/'+id+'/snapshot/':'snapshot/'
+  return access('readwrite',(store,done,fail)=>{
+    const found=[]
+    const scan=store.openCursor(IDBKeyRange.bound('book','book/\uffff'))
+    scan.onsuccess=()=>{
+      const cursor=scan.result
+      if(cursor){
+        if(cursor.key==='book'||cursor.key.startsWith('book/'))found.push(cursor.key)
+        cursor.continue()
+        return
+      }
+      if(!found.includes(key))return fail(Object.assign(new Error('找不到该账本'),{status:404}))
+      if(found.length<=1)return fail(Object.assign(new Error('至少需保留一本账本'),{status:400}))
+      store.delete(key)
+      const snaps=store.openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'))
+      snaps.onsuccess=()=>{
+        const c=snaps.result
+        if(!c)return done({deleted:id})
+        c.delete()
+        c.continue()
+      }
+    }
+  })
+}
 async function series(key,mode) {
   const old=await get('quotes/'+key)
   if(mode==='cache'){
@@ -67,6 +96,7 @@ export async function localAPI(path,body,signal,id='') {
   const [route,query]=path.split('?'), q=new URLSearchParams(query)
   check(!id||/^s[a-z0-9]+$/.test(id),'无效的账本编号')
   if(route==='books')return body?writeBook(body,uid(),true):listBooks()
+  if(route==='books/delete')return deleteBook(body?.id??'')
   const key=id?'book/'+id:'book'
   if(route==='book'){
     if(body)return writeBook(body,id)

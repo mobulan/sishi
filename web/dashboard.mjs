@@ -209,46 +209,75 @@ export function bindAllocation(entering){
     reset()
   })
 }
+export function refreshHoldings() {
+  const el=document.getElementById('holdings')
+  if(el)el.outerHTML=holdings()
+}
 export function selectGroup(id) {
   S.group=S.group===id?'':id
   document.querySelector('.allocation')?.dispatchEvent(new Event('filterchange'))
-  document.getElementById('holdings').outerHTML=holdings()
+  refreshHoldings()
 }
 function trendData(a) {
-  let perf=1
   const history=new Map((S.market[a.key]?.points??[]).slice(-30).map(p=>[p.d,p]))
   for(const p of S.book.prices)if(p.asset===a.id)history.set(p.d,p)
   const rows=[...history.values()].sort((x,y)=>x.d.localeCompare(y.d)).slice(-30)
-  const points=rows.map(p=>a.kind==='money'?perf*=1+(p.i??0)/10000:p.p)
+  const points=rows.map(p=>a.kind==='money'?(p.i??0):p.p)
   if(a.quote) points.push(a.price)
   return points
 }
+const dailyOf=a=>a.markDate===today() || a.pnl!==0?a.pnl:null
 export function assetRow(a,columns=tradeColumns([a])) {
   const warning=S.issues[a.key]
   const stale=!a.markDate || a.pending || days(a.markDate,today())>5
   const group=S.book.groups.find(g=>g.id===a.group)
   const info=a.pending?'待补价':a.quote?a.source+' '+a.quote.t:a.kind==='money'?'万份 '+fmt(a.rate,4)+' · '+short(a.lastIncome):a.source+' '+short(a.markDate)
-  const day=a.markDate===today() || a.pnl!==0?a.pnl:null
+  const day=dailyOf(a)
   return `<div class="holding tr" role="button" tabindex="0" ${act('asset',a.id)} aria-label="查看 ${esc(a.name)}">
     <div class="asset-name">${portfolioSymbol(S.book,a.group)}<div><b>${esc(a.name)}</b><small>${esc(code(a))}<i></i>${esc(group.name)}${exchange(a)?'<i></i>场内':''}</small></div></div>
     <div class="quote-cell"><b>${columns.price(a.price)}</b><small class="${warning||stale?'warning':''}">${esc(info)}</small></div>
-    <div class="spark-cell">${spark(trendData(a))}</div>
+    <div class="spark-cell">${spark(trendData(a),a.kind==='money')}</div>
     <div class="quantity"><b>${a.pending?'—':columns.qty(a.qty)}</b><small>${unit(a)}</small></div>
     <div class="valuation"><b>${money(a.value)}</b><small>${pct(S.view.total?a.value/S.view.total:null)}</small></div>
     <div class="daily"><b class="${trend(day)}">${money(day,true)}</b><small class="${a.kind!=='money'&&a.markDate===today()?trend(a.change):''}">${a.kind==='money'?'万份计息':a.markDate===today()?pct(a.change,true):'暂无更新'}</small></div>
     <div class="profit"><b class="${trend(a.profit)}">${money(a.profit,true)}</b><small class="${trend(a.profit)}">${pct(a.basis>0?a.profit/a.basis:null,true)}</small></div>
     <div class="open-row">${icon('right',16)}</div></div>`
 }
+function isCleared(a) {
+  return !a.pending && a.qty===0 && (a.basis!==0 || S.book.events.some(e=>e.asset===a.id && ['buy','sell','transfer','adjust','reinvest'].includes(e.type)))
+}
+function sortAssets(list) {
+  if(!S.holdSort)return list
+  const [col,dir]=S.holdSort.split('-')
+  const mul=dir==='asc'?1:-1
+  const order=new Map(S.book.groups.map((g,i)=>[g.id,i]))
+  return list.slice().sort((a,b)=>{
+    if(col==='group')return mul*((order.get(a.group)-order.get(b.group))||(b.value-a.value))
+    if(col==='value')return mul*(a.value-b.value)
+    if(col==='daily')return mul*((dailyOf(a)??-Infinity)-(dailyOf(b)??-Infinity))
+    if(col==='profit')return mul*(a.profit-b.profit)
+    return 0
+  })
+}
+function sortHead(key,label,cls='') {
+  const [col,dir]=S.holdSort?S.holdSort.split('-'):['','']
+  const active=col===key
+  return `<button type="button" class="sort-head ${cls} ${active?'is-sorted':''}" ${act('hold-sort',key)} aria-sort="${active?(dir==='asc'?'ascending':'descending'):'none'}">${label}${active?`<i>${dir==='asc'?'↑':'↓'}</i>`:''}</button>`
+}
 function holdings() {
   const {book,view:v,group}=S
   const items=v.assets.filter(a=>!group||a.group===group)
-  const columns=tradeColumns(items)
+  const activeItems=sortAssets(items.filter(a=>!isCleared(a)))
+  const clearedItems=sortAssets(items.filter(isCleared))
+  const columns=tradeColumns(activeItems.length?activeItems:items)
+  const clearedColumns=clearedItems.length?tradeColumns(clearedItems):columns
   const pending=book.assets.filter(a=>a.inferred||a.pending).length
   const notices=v.assets.filter(a=>a.notifications.length)
   const showCash=(!group||group===book.cashGroup) && v.cash>0
   const selected=book.groups.find(g=>g.id===group)
-  return `<section class="card holdings" id="holdings">
-    <div class="section-heading"><h2>我的持仓<span class="count">${items.length}</span></h2>
+  const profitMode=S.mobileCol==='profit'
+  return `<section class="card holdings ${profitMode?'show-profit':''}" id="holdings">
+    <div class="section-heading"><h2>我的持仓<span class="count">${activeItems.length}</span></h2>
       ${selected?btn('group',esc(selected.name)+' '+icon('close',13),'chip','',group):''}
       <div class="actions">
         ${pending?btn('calibrate','核对份额','quiet amber-text','edit'):''}
@@ -256,9 +285,10 @@ function holdings() {
       </div>
     </div>
     ${notices.length?note(`${esc(notices.map(a=>a.name).join('、'))} 有未核对的分红或折算，点击持仓查看详情。`,'warn'):''}
-    ${items.length?`<div class="tr table-header"><span>标的名称</span><span>价格 / 净值</span><span class="spark-cell">近 30 期走势</span><span class="quantity">持有份额</span><span>持有市值</span><span>今日盈亏</span><span class="profit">累计盈亏</span><span class="open-row"></span></div>
-      <div class="mobile-header"><span>持仓标的</span><span>持有市值</span><span>今日盈亏</span></div>
-      ${items.map(a=>assetRow(a,columns)).join('')}`:empty(selected?'这个类别还没有标的':'还没有持仓，添加基金、股票或其他资产',btn('find','搜索并添加','link','search'))}
+    ${items.length?`<div class="tr table-header">${sortHead('group','标的名称')}<span>价格 / 净值</span><span class="spark-cell">近 30 期走势</span><span class="quantity">持有份额</span>${sortHead('value','持有市值')}${sortHead('daily','今日盈亏')}${sortHead('profit','累计盈亏','profit')}<span class="open-row"></span></div>
+      <div class="mobile-header"><span>持仓标的</span><span>持有市值</span><button type="button" class="col-toggle" ${act('mobile-col')} aria-label="切换显示今日盈亏或累计盈亏">${profitMode?'累计盈亏':'今日盈亏'}${icon('swap',12)}</button></div>
+      ${activeItems.map(a=>assetRow(a,columns)).join('')}
+      ${clearedItems.length?`<details class="cleared-holdings" ${!activeItems.length?'open':''}><summary>已清仓（${clearedItems.length}）</summary>${clearedItems.map(a=>assetRow(a,clearedColumns)).join('')}</details>`:''}`:empty(selected?'这个类别还没有标的':'还没有持仓，添加基金、股票或其他资产',btn('find','搜索并添加','link','search'))}
     ${showCash?`<button type="button" class="available" ${act('record','withdraw')}>${icon('cash')} 可用余额 <b>${money(v.cash)} 元</b><span>已计入${esc(book.groups.find(g=>g.id===book.cashGroup).name)}占比</span>${icon('right',15)}</button>`:''}
     <div class="card-foot"><span>净值和估算可能有延迟，实际以交易平台为准</span>${btn('sources','行情详情','link')}</div>
   </section>`
@@ -283,7 +313,7 @@ export function welcome() {
     <h1>开始记录你的组合</h1>
     <p>设定目标，添加持仓。每次打开时，四时会自动补齐净值与组合走势。</p>
     <div class="actions">${btn('new','创建组合','primary','plus') }${S.local&&!S.portable?btn('excel','从 Excel 迁移','outline','upload'):''}</div>
-    <div class="hstack welcome-links">${btn('restore','已有四时备份？导入账本','link')}<a class="btn link" href="#research">${icon('stats',16)}先试组合回测</a></div>
+    <div class="hstack welcome-links">${btn('restore','已有四时备份？导入账本','link')}<a class="btn link" href="#research">${icon('stats',16)}先试组合回测</a>${S.local&&S.otherBooks?btn('books','切换已有账本','link','book'):''}</div>
     ${S.local?btn('cloud','连接 WebDAV 账本','link','refresh'):''}
     <div class="welcome-foot">${icon('shield',16)} ${S.portable?'默认保存在当前浏览器，清理前请导出备份':'账本保存在本机，无需注册'}</div>
   </section>`

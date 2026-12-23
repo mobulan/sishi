@@ -6,8 +6,16 @@ import {btn,note,input,esc,download,$} from './ui.mjs'
 import {requireThat as check,today} from './core/base.mjs'
 import {credentials,relayURL,setupKey,exchange,hash,bookHash,seal,unseal,direction,switchDirectory} from './core/webdav.mjs'
 
-const slot=()=>(S.portable?'dav:portable':'dav:desktop:'+S.storeID)+(bookID?':'+bookID:'')
-const supported=()=>S.local&&!S.damaged&&(!S.portable||location.protocol==='https:'||location.hostname==='127.0.0.1')
+const slot=(id=bookID)=>(S.portable?'dav:portable':'dav:desktop:'+S.storeID)+(id?':'+id:'')
+const canSyncEnv=()=>S.local&&(!S.portable||location.protocol==='https:'||location.hostname==='127.0.0.1')
+const supported=()=>canSyncEnv()&&!S.damaged
+export async function clearCloudSlot(id){
+  if(!canSyncEnv())return
+  const key=slot(id)
+  if(navigator.locks)await navigator.locks.request(key,()=>put(key,null))
+  else await put(key,null)
+  if(id===bookID)status('')
+}
 let timer,busy=false,problem=''
 function status(label,error='') {
   S.cloudLabel=label
@@ -155,7 +163,7 @@ async function settings() {
     ${input('url','WebDAV 目录地址','','type="url" placeholder="https://example.com/dav/" autocapitalize="none" required')}
     <small>每本账请使用不同的 HTTPS 目录，先在服务器上建好目录。四时会在其中创建 SiShi 文件夹。</small>
     ${S.portable?`<details class="paste-import"><summary>无法跨域直连？设置个人中转（可选）</summary>
-    ${note('中转能读取 WebDAV 密码，请只用自己部署的地址。把下方脚本部署到自己的 Cloudflare Worker，将变量 DAV_URL 设为上面填写的目录地址。自托管网页另设 APP_ORIGIN 为网页来源。','warn')}
+    ${note('中转能读取 WebDAV 密码，请只用自己部署的地址。把下方脚本部署到自己的 Cloudflare Worker，将变量 DAV_URL 设为目录或其上级目录地址（支持逗号分隔多个目录）。自托管网页另设 APP_ORIGIN 为网页来源。','warn')}
     ${btn('cloud-script','下载个人中转脚本','link','download')}
     ${input('relay','个人中转地址','','type="url" placeholder="https://…workers.dev" autocapitalize="none"')}</details>`:''}
     ${input('user','WebDAV 用户名','','autocapitalize="none" required maxlength="200"')}
@@ -206,7 +214,7 @@ setActions({cloud:settings,
 }})
 
 export function startCloud() {
-  if(!supported())return
+  if(!canSyncEnv())return
   S.onBookSaved=()=>schedule()
   schedule(0)
   window.addEventListener('online',()=>schedule())

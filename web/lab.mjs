@@ -25,7 +25,7 @@ function params(o,ok){
     ${groups.length?`<div class="lab-members">${groups.map(weight).join('')}</div>`:''}
     <div class="lab-summary"><span>${rule}${drift}</span><span>本金 ${money(o.capital)} 元</span><span>单边 ${fmt(o.bps,2,0)} bp</span>
       ${ok?'':`<span>${o.start==='1980-01-01'?'全部历史':o.start+' 起'} · ${referenceName(o.reference)}</span>`}
-      ${custom&&groups.length?iconBtn('lab-refresh','更新回测行情','refresh'):''}
+      ${groups.length?iconBtn(custom?'lab-refresh':'refresh','更新回测行情','refresh'):''}
     </div>
   </section>`
 }

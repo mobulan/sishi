@@ -75,6 +75,14 @@ func (s *sharing) active() bool {
 	defer s.Unlock()
 	return s.srv != nil && time.Now().Before(s.until)
 }
+func (s *sharing) sharedBook() (string, bool) {
+	s.Lock()
+	defer s.Unlock()
+	if s.srv == nil || !time.Now().Before(s.until) {
+		return "", false
+	}
+	return s.book, true
+}
 func (a *app) openShare(ip, book string) error {
 	if !slices.Contains(ips(), ip) {
 		return errors.New("未找到可用的局域网地址，请检查 Wi-Fi")

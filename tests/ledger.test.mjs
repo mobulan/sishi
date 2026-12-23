@@ -280,3 +280,17 @@ test('分类收益率支持旧快照和中途增加类别，不把调入本金�
   assert.equal(series[1].rates[1],0)
   closeRate(series[2].rates[1],-.1)
 })
+test('迁移日新增同类空标的不会误继承原快照市值产生虚构盈亏',()=>{
+  const b=blankBook(d1)
+  b.archive=[
+    {d:d0,v:[100,0,0,0],b:[100,0,0,0],total:100,capital:100},
+    {d:d1,v:[110,0,0,0],b:[100,0,0,0],total:110,capital:100}
+  ]
+  b.assets=[
+    {...assetFor({key:'f000001',name:'原持仓',kind:'fund'},'equity','a'),qty:100,price:1.1,basis:100,opening:110},
+    assetFor({key:'f000002',name:'新加空标的',kind:'fund'},'equity','b')
+  ]
+  const v=replay(b,{},{},d1)
+  assert.equal(v.assets[0].pnl,10)
+  assert.equal(v.assets[1].pnl,0)
+})

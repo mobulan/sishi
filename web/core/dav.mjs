@@ -70,7 +70,7 @@ export async function transfer(send,root,auth,{base,data,tag}) {
     lock=fileLock
     const temp='lock-'+crypto.randomUUID()+'.tmp'
     const staged=await dav('PUT',temp,crypto.getRandomValues(new Uint8Array(16)))
-    if(staged.status!==201)return reply(errorCode(staged.status))
+    if(![200,201,204].includes(staged.status))return reply(errorCode(staged.status))
     let moved
     try{moved=await dav('MOVE',temp)}
     finally{if(moved?.status!==201)await dav('DELETE',temp)}

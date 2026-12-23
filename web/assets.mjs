@@ -129,7 +129,7 @@ function assetForm(item,existing=null,back,warning='') {
       }})
 }
 
-function detail(id,period='3') {
+function detail(id,period='3',scrollTop=0) {
   const a=lookup(id)
   if(!a)return
   const s=S.market[a.key],moneyFund=a.kind==='money',canMinute=!moneyFund&&a.kind!=='manual'
@@ -139,9 +139,11 @@ function detail(id,period='3') {
   const label=moneyFund?'万份收益':exchange(a)?'收盘价':'单位净值'
   const historyChart=()=>lineChart(rows,[{label,get:p=>moneyFund?p.i??0:p.p,format:v=>fmt(v,4)}],{size:'detail-plot'})
   const periods=[...(canMinute?[['now','分时']]:[]),['1','近1月'],['3','近3月'],['12','近1年'],['all','全部']]
-  const trades=S.book.events.filter(e=>e.asset===id&&e.type!=='skip').reverse().sort((x,y)=>y.d.localeCompare(x.d)).slice(0,5)
+  const allTrades=S.book.events.filter(e=>e.asset===id&&e.type!=='skip').reverse().sort((x,y)=>y.d.localeCompare(x.d))
+  const trades=allTrades.slice(0,5)
   const digits=columnDigits(trades.map(e=>e.qty),2)
   const checked=a.checkedBalance
+  const stamp=[a.price,a.markDate,a.quote?.t,s?.at,S.issues[a.key]].join('|')
   openModal(a.name,`<div class="split"><div class="row-gap">${portfolioSymbol(S.book,a.group)}<div><b>${esc(code(a))}　${esc(titleFor(a))}</b><small class="subtext">${esc(a.source)}　${esc(a.markDate||'无有效行情')} ${esc(a.quote?.t)}</small></div></div>
     <div class="actions">${btn('edit-asset','编辑','small-outline','edit',id)}${btn('remove-asset','删除','link danger-text','trash',id)}</div></div>
     ${a.inferred?`<div class="panel split"><span class="hint">${a.pending?'期初价格缺失':'期初份额由工作簿市值推算'}</span>${btn('calibrate','核对份额','link')}</div>`:''}
@@ -172,11 +174,18 @@ function detail(id,period='3') {
     <p class="hint" id="asset-source">${period==='now'?'':esc(s?.source||'本地报价')+'　'+label+'走势，未计入未公布的估算。'}</p>
     ${a.notifications.map(n=>note(esc(n.d+' '+n.text)+'，请按平台回单补记现金分红、红利再投或份额校准。','warn')).join('')}
     ${S.issues[a.key]?note(esc(S.issues[a.key]),'warn'):''}
-    <div class="split"><h3>交易记录</h3>${btn('asset-record','其他记录','link','plus',id)}</div>
-    ${trades.length?trades.map(e=>`<div class="split"><span>${e.d}　${e.balanceCheck?'余额核对':actions[e.type]}</span><b>${e.balanceCheck?money(e.qty)+' 元':e.qty!=null?qty(e.qty,digits)+' '+unit(a):money(e.amount)+' 元'}</b></div>`).join(''):`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
+    <div class="split"><h3>交易记录</h3><div class="actions">${allTrades.length?btn('asset-ledger','全部（'+allTrades.length+'）','link','',id):''}${btn('asset-record','其他记录','link','plus',id)}</div></div>
+    ${trades.length?`<div class="detail-trades">${trades.map(e=>`<button type="button" class="line detail-trade" ${act('edit-event',e.id)}><span>${e.d}　${e.balanceCheck?'余额核对':actions[e.type]}</span><span class="row-gap"><b>${e.balanceCheck?money(e.qty)+' 元':e.qty!=null?qty(e.qty,digits)+' '+unit(a):money(e.amount)+' 元'}</b>${icon('right',14)}</span></button>`).join('')}</div>`:`<span class="hint">暂无逐笔成交。期初持仓独立保留。</span>`}`,
     {size:'medium',footer:`${a.qty?btn('asset-plan','定投','link','calendar',id):btn('asset-transfer','转入持仓','link','download',id)}
     ${a.qty?btn('asset-sell','卖出','outline','sell',id):''}${btn('asset-buy','买入','primary','buy',id)}`,
+    onMarket:period==='now'?undefined:()=>{
+      const next=lookup(id)
+      if(!next)return
+      const nextStamp=[next.price,next.markDate,next.quote?.t,S.market[next.key]?.at,S.issues[next.key]].join('|')
+      if(nextStamp!==stamp)detail(id,period,$('.modal-body',document.getElementById('dialog'))?.scrollTop||0)
+    },
     mount:form=>{
+      if(scrollTop)$('.modal-body',form).scrollTop=scrollTop
       form.querySelector('.asset-period').addEventListener('click',e=>{
         const target=e.target.closest('button')
         if(target)detail(id,target.dataset.id)

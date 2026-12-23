@@ -154,7 +154,9 @@ async function security(key,old) {
   const now=new Date(Date.now()+8*3600000)
   const points=raw.day.filter(r=>good(r[0]) && pos(r[2]) && (r[0]<today()||now.getUTCHours()>=15))
     .map(([d,,p,,,,event])=>({d,p:+p,a:adj.get(d),e:event?.FHcontent}))
-  return {key,name:info[1],kind,source:'腾讯行情',points}
+  const out={key,name:info[1],kind,source:'腾讯行情',points}
+  if(kind!=='index'&&!adj.size)out.warning='复权序列暂不可用，分析使用收盘价'
+  return out
 }
 export async function prices(key,old) {
   check(isCode(key),'标的代码无效')
@@ -172,20 +174,21 @@ async function searchFunds(q,signal) {
     .map(a=>({key:'f'+a.CODE,name:String(a.NAME),category:String(a.FundBaseInfo.FTYPE||''),
       kind:a.FundBaseInfo.FUNDTYPE==='005'||/货币/.test(a.FundBaseInfo.FTYPE)?'money':'fund',min:+a.FundBaseInfo.MINSG||0}))
 }
+const exchangeCategories=new Set(['ETF','GP-A','LOF','JJ','KJ','FUND','GP-K'])
 async function searchSecurities(q,signal) {
   const doc=await declarations('stocks',q,signal)
   return (doc.v_hint||'').split('^').flatMap(line=>{
     const [market,code,name,,category]=line.split('~'),key=market+code,kind=kindOf(key)
-    if(!kind||!isCode(key)||!name||category==='ZS')return []
+    if(!kind||!isCode(key)||!name||!exchangeCategories.has(category))return []
     return [{key,kind,name,category}]
   })
 }
 export async function search(q,signal) {
   check(q.length>0&&q.length<=40,'请输入有效关键词')
   const [funds,stocks]=await Promise.all([searchFunds(q,signal).catch(()=>[]),searchSecurities(q,signal).catch(()=>[])])
-  if(!signal?.aborted && /^\d{6}$/.test(q)){
-    if(!funds.length)try{const {points,...meta}=await fundData('f'+q);funds.push(meta)}catch{}
-    const key=(/^[56]/.test(q)?'sh':'sz')+q
+  if(!signal?.aborted && (/^\d{6}$/.test(q)||/^(sh|sz)\d{6}$/.test(q))){
+    if(!funds.length && /^\d{6}$/.test(q))try{const {points,...meta}=await fundData('f'+q);funds.push(meta)}catch{}
+    const key=q.length===6?(/^[56]/.test(q)?'sh':'sz')+q:q
     if(!stocks.length && kindOf(key))try{
       const doc=await kline(key,',,3,')
       if(doc.qt[key]?.[1])stocks.push({key,kind:kindOf(key),name:doc.qt[key][1]})
@@ -200,9 +203,14 @@ export async function quoteList(keys) {
     const args=new URLSearchParams({FCODES:f.map(k=>k.slice(1)).join(','),FIELDS:'FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE'})
     const res=await limited(tt+'?'+args)
     for(const r of res.data||[]) {
-      const key='f'+r.FCODE,d=r.GZTIME?.slice(0,10)
-      if(f.includes(key)&&good(d)&&good(r.PDATE)&&r.PDATE<d&&pos(r.GSZ)&&pos(r.NAV))out[key]={
-        d,t:r.GZTIME.slice(11,16),p:+r.GSZ,prev:+r.NAV,navDate:r.PDATE,source:'天天基金估算'}
+      const key='f'+r.FCODE,d=r.GZTIME?.slice(0,10),t=r.GZTIME?.slice(11,16)
+      if(!f.includes(key)||!good(d)||!good(r.PDATE)||r.PDATE>=d||!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)||!pos(r.NAV))continue
+      let p=pos(r.GSZ)?+r.GSZ:0
+      if(!p && r.GSZZL!=null && r.GSZZL!==''){
+        const rate=Number(r.GSZZL)
+        if(Number.isFinite(rate))p=+r.NAV*(1+rate/100)
+      }
+      if(pos(p))out[key]={d,t,p,prev:+r.NAV,navDate:r.PDATE,source:'天天基金估算'}
     }
   }catch{}
   if(x.length)try{

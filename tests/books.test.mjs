@@ -30,4 +30,15 @@ test('随身版沿用旧账本和历史，其他账本的改名、冲突和备�
   assert.equal((await get('book')).version,'old')
   assert.deepEqual((await localAPI('books')).map(b=>[b.id,b.name]),[['',original.name],[id,'组合31']])
   await assert.rejects(localAPI('book',undefined,undefined,'sunknown'),{status:404})
+  // Non-book keys in the same lexicographic range must not pollute listBooks.
+  await put('book-meta',{ignore:true})
+  assert.equal((await localAPI('books')).length,2)
+  // Deleting an extra book clears its snapshots while leaving the original book intact.
+  await localAPI('books/delete',{id})
+  assert.deepEqual((await localAPI('books')).map(b=>b.id),[''])
+  await assert.rejects(call('book'),{status:404})
+  assert.equal(await get('books/'+id+'/snapshot/'+names[0]),undefined)
+  assert.deepEqual(await localAPI('backups?name=prior'),original)
+  // Cannot delete the last remaining book.
+  await assert.rejects(localAPI('books/delete',{id:''}),{status:400})
 })

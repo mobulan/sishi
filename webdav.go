@@ -129,7 +129,7 @@ func davHandler(client *http.Client) http.HandlerFunc {
 			lock = davFileLock
 			temp := "lock-" + rand.Text() + ".tmp"
 			status, _, _ = call(ctx, "PUT", temp, []byte(rand.Text()), "")
-			if status != 201 {
+			if status != 200 && status != 201 && status != 204 {
 				w.WriteHeader(davError(status))
 				return
 			}

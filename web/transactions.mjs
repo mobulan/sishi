@@ -1,10 +1,10 @@
-import {S,setActions,copyBook,openModal,closeModal,confirmBox,save,nextDay,after} from './state.mjs'
+import {S,setActions,copyBook,openModal,closeModal,confirmBox,save,nextDay,after,enterPage} from './state.mjs'
 import {actions,today,round,uid,exchange,unit,types,sum,units,requireThat as check} from './core/base.mjs'
 import {external,settlement,replay,unitsBefore} from './core/ledger.mjs'
 import {buyFromAmount} from './core/strategy.mjs'
 import {navFund,stageOrder,pricedOrder,ruleAt,checkSale,sellable} from './core/orders.mjs'
 import {orderNotice,checkDebit,navSelect,datePricing,orderPreview,statusOf} from './orders.mjs'
-import {esc,$,all,act,btn,iconBtn,select,field,input,num,holdingCostInput,dateField,segment,fmt,qty,qtyText,tradeColumns,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
+import {esc,$,all,act,btn,iconBtn,select,field,input,num,holdingCostInput,dateField,syncDates,segment,fmt,qty,qtyText,tradeColumns,price,pct,tag,trend,code,money,empty,amountStat,note,icon,csvFile} from './ui.mjs'
 import {topbar} from './dashboard.mjs'
 import {menuEntry} from './settings.mjs'
 
@@ -200,7 +200,17 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         preview.innerHTML=`<span>${desc}</span><strong>${value}</strong>`
         help.textContent=hint
       }
-      el.asset?.addEventListener('change',()=>{method='auto';rebuild()})
+      let wasBalance=balanceCheck(asset)
+      el.asset?.addEventListener('change',()=>{
+        method='auto'
+        const nextBalance=balanceCheck(current())
+        if(!edit&&!period&&nextBalance!==wasBalance){
+          el.d.value=nextBalance?'':today()
+          syncDates(form)
+        }
+        wasBalance=nextBalance
+        rebuild()
+      })
       form.addEventListener('input',e=>{if(!['asset','more'].includes(e.target.name))update(e)})
       form.addEventListener('change',e=>{if(['d','navRule','outside'].includes(e.target.name))update(e)})
       form.addEventListener('click',e=>{
@@ -226,7 +236,7 @@ export function record(type='buy',assetId='',edit=null,plan=null,period='') {
         if(selling)checkSale(b,S.market,event)
         else checkDebit(event,a)
         const status=statusOf(event,a)
-        if(selling&&status.navDate&&!status.ready)throw new Error(status.reason)
+        if(status.navDate&&!status.ready)throw new Error(status.reason)
         const shown=$('#submit',form).dataset.nav
         const confirmed=status.ready&&shown===[status.navDate,status.price,status.qty].join('/')
         if(!confirmed)return save(stageOrder(b,event),'已保存'+actions[type]+'待办，等待确认')
@@ -307,15 +317,37 @@ function inferredFlows() {
     <p class="hint">按快照中的本金差额推算，仅供对照。点击可查看当日各类资产。</p>
     ${rows.reverse().map(r=>`<button type="button" class="flow-row" ${act('snapshot',r.d)}><span>${r.d}</span><span>${r.d===first.d?'原表期初':r.delta>0?'净存入':'净取出'}</span><b>${money(r.delta,true)}</b>${icon('right',15)}</button>`).join('')}</details>`
 }
-function eventList(){
-  const rows=S.book.events.slice().reverse().sort((a,b)=>b.d.localeCompare(a.d))
-    .filter(e=>!S.txFilter || (S.txFilter==='cash'?external(e)!==0:e.asset===S.txFilter))
-  return `<div class="filter-line"><span>共 ${rows.length} 条流水</span>
-    ${select('filter','',[['','全部标的'],['cash','仅本金变动'],...assetOptions()],S.txFilter,'filter')}</div>
-    ${rows.length?`<div class="event-row row-label"><span>日期</span><span>类型</span><span>标的 / 备注</span><span class="tx-count">份额 / 单价</span><span class="tx-money">金额（元）</span><span></span></div>
+const txTypeOptions=[['','全部类型'],['buy','买入'],['sell','卖出'],['deposit','存入'],['withdraw','取出'],
+  ['transfer','转入持仓'],['dividend','现金分红'],['reinvest','红利再投'],['balanceCheck','余额核对'],['adjust','份额校准'],['interest','现金利息'],['skip','跳过定投']]
+function filteredEvents() {
+  const q=(S.txQuery||'').trim().toLowerCase()
+  return S.book.events.slice().reverse().sort((a,b)=>b.d.localeCompare(a.d)).filter(e=>{
+    if(S.txFilter && (S.txFilter==='cash'?external(e)===0:e.asset!==S.txFilter))return false
+    if(S.txType && (S.txType==='balanceCheck'?!e.balanceCheck:e.type!==S.txType||e.balanceCheck))return false
+    if(q){
+      const a=assetBy(e.asset)
+      const haystack=[e.d,e.note,e.period,eventName(e),a?.name,a?code(a):''].filter(Boolean).join(' ').toLowerCase()
+      if(!haystack.includes(q))return false
+    }
+    return true
+  })
+}
+function eventBody(rows) {
+  const filtered=!!(S.txFilter||S.txType||(S.txQuery||'').trim())
+  return `${rows.length?`<div class="event-row row-label"><span>日期</span><span>类型</span><span>标的 / 备注</span><span class="tx-count">份额 / 单价</span><span class="tx-money">金额（元）</span><span></span></div>
       ${txRows(rows.slice(0,S.txCount))}${more(rows.length)}`:
-      empty(S.txFilter?'当前筛选没有记录':S.book.archive.length?'迁移后还没有新交易':'还没有交易，先记一笔存入或买入',btn('record','记一笔','small-outline','plus'))}
-    ${!S.txFilter||S.txFilter==='cash'?inferredFlows():''}`
+      empty(filtered?'当前筛选没有记录':S.book.archive.length?'迁移后还没有新交易':'还没有交易，先记一笔存入或买入',btn('record','记一笔','small-outline','plus'))}
+    ${(!S.txFilter||S.txFilter==='cash')&&!S.txType&&!(S.txQuery||'').trim()?inferredFlows():''}`
+}
+function eventList(){
+  const rows=filteredEvents()
+  return `<div class="filter-line"><span id="ledger-count">共 ${rows.length} 条流水</span>
+    <div class="filter-controls">
+      ${select('filter','',[['','全部标的'],['cash','仅本金变动'],...assetOptions()],S.txFilter,'filter')}
+      ${select('txType','',txTypeOptions,S.txType,'filter filter-type')}
+      <label class="field filter filter-search"><span>搜索流水</span><input type="search" name="txQuery" value="${esc(S.txQuery)}" maxlength="40" placeholder="搜备注 / 标的…" aria-label="搜索备注或标的"></label>
+    </div></div>
+    <div id="ledger-rows">${eventBody(rows)}</div>`
 }
 export function ledger() {
   const v=S.view,tab=S.ledgerTab||'events'
@@ -365,12 +397,22 @@ function csvKind(kind) {
 
 document.addEventListener('change',e=>{
   if(e.target.matches('select[name=filter]')){S.txFilter=e.target.value;S.txCount=30;after()}
+  if(e.target.matches('select[name=txType]')){S.txType=e.target.value;S.txCount=30;after()}
+})
+document.addEventListener('input',e=>{
+  if(!e.target.matches('input[name=txQuery]'))return
+  S.txQuery=e.target.value;S.txCount=30
+  const rows=filteredEvents()
+  const count=$('#ledger-count'),body=$('#ledger-rows')
+  if(count)count.textContent='共 '+rows.length+' 条流水'
+  if(body)body.innerHTML=eventBody(rows)
 })
 setActions({
   record:id=>record(id),'record-type':id=>record(id==='more'?'transfer':id,$('#dialog select[name=asset]')?.value),
   'asset-buy':id=>record('buy',id),'asset-sell':id=>record('sell',id),
   'check-balance':id=>record('adjust',id),
   'asset-record':id=>record('dividend',id),'asset-transfer':id=>record('transfer',id),
+  'asset-ledger':id=>{S.txFilter=id;S.txType='';S.txQuery='';S.ledgerTab='events';S.txCount=30;location.hash='ledger';enterPage('ledger')},
   'remove-event':removeEvent,'edit-event':editEvent,'edit-one':id=>{const e=S.book.events.find(e=>e.id===id);record(e.type,e.asset,e)},
   'undo-batch':batch=>confirmBox('撤回整批调仓？','将撤回该清单对应的存取款与买卖记录，再重算所有后续持仓。','撤回整批',async()=>{
     const b=copyBook();b.events=b.events.filter(e=>e.batch!==batch);await save(b,'已整批撤回')

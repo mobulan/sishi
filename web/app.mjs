@@ -1,7 +1,7 @@
-import {selectInitialBook,bookID,switchBook} from './api.mjs'
+import {api,selectInitialBook,bookID,switchBook} from './api.mjs'
 import {S,enterPage,setActions,after,load,refresh,refreshWaiting,closeModal,modal,showError} from './state.mjs'
 import {$,esc,icon,btn,note} from './ui.mjs'
-import {header,navigation,welcome,dashboard,bindAllocation,selectGroup} from './dashboard.mjs'
+import {header,navigation,welcome,dashboard,bindAllocation,selectGroup,refreshHoldings} from './dashboard.mjs'
 import './settings.mjs'
 import {startCloud} from './cloud.mjs'
 import './assets.mjs'
@@ -35,6 +35,15 @@ setActions({
     Array.from(document.querySelectorAll('[data-act="chart-group"]')).find(el=>el.dataset.id===id)?.focus({preventScroll:true})
   },
   group:selectGroup,
+  'hold-sort':key=>{
+    const first=key==='group'?'asc':'desc',second=key==='group'?'desc':'asc'
+    S.holdSort=S.holdSort===key+'-'+first?key+'-'+second:S.holdSort===key+'-'+second?'':key+'-'+first
+    refreshHoldings()
+  },
+  'mobile-col':()=>{
+    S.mobileCol=S.mobileCol==='profit'?'daily':'profit'
+    refreshHoldings()
+  },
   hide:()=>{
     S.hidden=!S.hidden
     try{localStorage.setItem('sishi:hidden',S.hidden)}catch{/* Keep the in-memory setting. */}
@@ -58,6 +67,12 @@ async function start() {
   try {
     await selectInitialBook()
     await load(true)
+    if(!S.book&&!S.damaged&&S.local){
+      try{
+        const existing=await api('books')
+        if(existing.length){S.otherBooks=existing.length;after()}
+      }catch{}
+    }
     startCloud()
     if(location.hash)enterPage(location.hash.slice(1))
   } catch(e) {

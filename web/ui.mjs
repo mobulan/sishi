@@ -104,7 +104,11 @@ export const colorList=['var(--equity)','var(--bond)','var(--gold)','var(--cash)
 export const groupColor=i=>colorList[i]||`hsl(${i*137.5%360} 58% 72%)`
 export const localTime=()=>new Date(Date.now()+28800000).toISOString().slice(11,16)
 export const amountStat=(label,v,c='')=>`<div class="stat"><span>${label}</span><strong class="${c}">${v}</strong></div>`
-export const portfolioSymbol=(book,id)=>`<span class="symbol s${book.groups.findIndex(g=>g.id===id)%4}">${icon(['gold','cash','equity','bond'].includes(id)?id:'dot',21)}</span>`
+export const portfolioSymbol=(book,id)=>{
+  const i=book.groups.findIndex(g=>g.id===id)
+  const custom=i>=4
+  return `<span class="symbol ${custom?'custom':'s'+(i<0?0:i)}"${custom?` style="--swatch:${groupColor(i)}"`:''}>${icon(['gold','cash','equity','bond'].includes(id)?id:'dot',21)}</span>`
+}
 export function download(filename,contents,type='application/json') {
   const save=globalThis.webkit?.messageHandlers?.sishiSave
   if(save) {

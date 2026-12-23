@@ -132,3 +132,22 @@ func (s *Store) Previous(name string) (json.RawMessage, error) {
 	}
 	return b, checkBook(b)
 }
+func (s *Store) Delete(removeDir bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if removeDir {
+		return os.RemoveAll(s.Dir)
+	}
+	if err := os.Remove(s.path()); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.RemoveAll(s.backupDir()); err != nil {
+		return err
+	}
+	if matches, err := filepath.Glob(filepath.Join(s.Dir, "damaged-*.bak")); err == nil {
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
+	return nil
+}

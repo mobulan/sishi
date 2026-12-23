@@ -245,8 +245,9 @@ export function replay(book,market={},quotes={},end=today()) {
     let observed=false, effective=false, estimated=false
     for(const a of state.assets) {
       const i=state.indexes.get(a.group)
-      a.prevValue=(d===book.base && book.archive.length && rows.length ? rows.at(-1).v[i] : a.value) || 0
-      a.flow=d===book.base && book.archive.length && rows.length ? a.basis-rows.at(-1).b[i] : 0
+      const openingSnap=d===book.base && book.archive.length && rows.length && a.opening!=null
+      a.prevValue=(openingSnap ? rows.at(-1).v[i] : a.value) || 0
+      a.flow=openingSnap ? a.basis-rows.at(-1).b[i] : 0
       a.quote=null
       const mark=slot.marks.get(a.id)
       if(mark){

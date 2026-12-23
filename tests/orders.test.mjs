@@ -157,3 +157,14 @@ test('同只基金多笔只刷新一次，组合余额不足时确认失败不�
   assert.equal(proposed.pendingBuys.length,1)
   assert.equal(proposed.pendingBuys[0].id,'o2')
 })
+test('正式净值已公布但不足最小份额时保留净值日期并拦截确认，校验遵循截止日期参数',()=>{
+  const tiny={...order,amount:0.01,fee:0,d:mon,navRule:'exact'}
+  const expensive={...market[a.key],points:[{d:d0,p:1},{d:mon,p:5}]}
+  const status=orderStatus(tiny,a,expensive,next)
+  assert.equal(status.ready,false)
+  assert.equal(status.navDate,mon)
+  assert.match(status.reason,/不足最小份额/)
+  const b=stageOrder(fixture(),{...order,d:next,navRule:'before'})
+  assert.throws(()=>validate(b,mon),/买入待办/)
+  validate(b,next)
+})

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +98,61 @@ func TestDAVBridge(t *testing.T) {
 		t.Error("incorrect DAV response")
 	}
 }
+
+func TestDAVFileLockPut204(t *testing.T) {
+	files := map[string][]byte{}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "MKCOL":
+			w.WriteHeader(201)
+		case "PUT":
+			b, _ := io.ReadAll(r.Body)
+			files[r.URL.Path] = b
+			if strings.HasSuffix(r.URL.Path, ".tmp") {
+				w.WriteHeader(204)
+				return
+			}
+			w.WriteHeader(200)
+		case "MOVE":
+			dst := strings.TrimPrefix(r.Header.Get("Destination"), srvURL(r))
+			if _, exists := files[dst]; exists {
+				w.WriteHeader(412)
+				return
+			}
+			files[dst] = files[r.URL.Path]
+			delete(files, r.URL.Path)
+			w.WriteHeader(201)
+		case "GET":
+			b, ok := files[r.URL.Path]
+			if !ok {
+				w.WriteHeader(404)
+				return
+			}
+			_, _ = w.Write(b)
+		case "DELETE":
+			delete(files, r.URL.Path)
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(405)
+		}
+	}))
+	defer srv.Close()
+	client := srv.Client()
+	client.CheckRedirect = webdavClient.CheckRedirect
+	req := httptest.NewRequest("POST", "/api/webdav", bytes.NewReader(bytes.Repeat([]byte{7}, 64)))
+	req.Header.Set("X-Sishi-Root", srv.URL+"/dav")
+	req.Header.Set("X-Sishi-Base", "empty")
+	req.SetBasicAuth("u", "p")
+	rec := httptest.NewRecorder()
+	davHandler(client)(rec, req)
+	if rec.Code != 204 {
+		t.Fatalf("got %d, want 204", rec.Code)
+	}
+	if len(files) != 1 || files["/dav/SiShi/ledger-v1.bin"] == nil {
+		t.Fatalf("unexpected files: %v", files)
+	}
+}
+func srvURL(r *http.Request) string { return "https://" + r.Host }
 
 func TestDAVNotShared(t *testing.T) {
 	a := newApp(t.TempDir(), false)

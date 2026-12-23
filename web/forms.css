@@ -101,6 +101,15 @@ textarea {resize:vertical}
 .scroll-list {max-height:360px;overflow-y:auto}
 .line {display:flex;align-items:center;gap:12px;padding:12px 0;justify-content:space-between}
 .line+.line {border-top:1px solid var(--line)}
+.detail-trades {display:flex;flex-direction:column}
+.detail-trade {width:100%;font-weight:460;border-radius:8px;padding:10px 6px;justify-content:space-between}
+.detail-trade:hover {background:var(--faint);color:var(--brand)}
+.detail-trade .ico {color:var(--muted)}
+.book-line {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.book-line>button:first-child {text-align:left;font-weight:560;justify-content:space-between;flex:1;min-width:0;overflow-wrap:anywhere;padding:10px 2px}
+.book-line>button:first-child:hover {color:var(--brand)}
+.book-line+.book-line {border-top:1px solid var(--line)}
+.book-line .i-right {color:var(--muted)}
 .line>div:first-child {min-width:0;overflow-wrap:anywhere}
 .line>div:last-child {text-align:right}
 .line small {display:block;color:var(--sub);line-height:1.7;font-size:12px;margin-top:3px}

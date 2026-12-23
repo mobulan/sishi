@@ -13,7 +13,8 @@ export const S={
   portable,book:null, version:'', local:true, damaged:false, market:{}, quotes:{}, view:null,
   page:'home', range:'all', metric:'growth', chartGroup:'', hidden,
   updated:'', group:'', issues:{}, syncing:false, syncSeq:0, offline:false, writing:false,
-  analysis:'actual', statsRange:'all', txFilter:'', txCount:30, demo:false,
+  analysis:'actual', statsRange:'all', txFilter:'', txType:'', txQuery:'', txCount:30,
+  holdSort:'', mobileCol:'daily', otherBooks:0, demo:false,
   render:()=>{}, actions:{}, dialog:null
 }
 export const modal=()=>$('#dialog')
@@ -84,6 +85,11 @@ export function openModal(title,body,opts={}) {
     finally{if(submit)submit.disabled=false}
   }
   el.oncancel=e=>{e.preventDefault();if(!S.writing)closeModal()}
+  el.onclick=opts.submit?null:e=>{
+    if(e.target!==el||S.writing||(!e.clientX&&!e.clientY))return
+    const r=el.getBoundingClientRect()
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal()
+  }
   el.scrollTop=0
   opts.mount?.(form)
   if($('.date-control',form)){
@@ -111,7 +117,7 @@ export async function save(next, message='已保存', opts={}) {
     const r=await api('book',{book:next,version:S.version,repair:!!opts.repair})
     S.book=next;S.version=r.version;S.damaged=false;S.view=view
     if(opts.replace || wasEmpty) {
-      S.group='';S.chartGroup='';S.page='home';S.txFilter='';S.range='all';S.analysis='actual';S.backtest=null
+      S.group='';S.chartGroup='';S.page='home';S.txFilter='';S.txType='';S.txQuery='';S.range='all';S.analysis='actual';S.backtest=null
       if(location.hash)history.replaceState(null,'',location.pathname)
     }
     resetMissingFilters(next)
@@ -256,7 +262,7 @@ export async function refresh(force=false,loadCache=false,onlyQuotes=false) {
         if(!current())return
         if(!compatible(a,s))throw new Error('行情类型不一致，请核对')
         S.market[a.key]=s
-        S.dialog?.onMarket?.()
+        if(S.dialog?.onMarket){recalc();S.dialog.onMarket()}
         if(s.warning)errors[a.key]=s.warning
       } catch(e){errors[a.key]=e.message}
     })

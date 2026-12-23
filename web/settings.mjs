@@ -3,6 +3,7 @@ import {api,bookID,switchBook} from './api.mjs'
 import {validate} from './core/validation.mjs'
 import {blankBook,uid,round,today,sum} from './core/base.mjs'
 import {fullBackup,prepareBackup} from './backup.mjs'
+import {clearCloudSlot} from './cloud.mjs'
 import {esc,$,all,act,btn,icon,iconBtn,segment,select,input,dateField,num,holdingCostInput,fmt,money,price,columnDigits,pct,note,tag,groupColor,code,download,empty,amountStat} from './ui.mjs'
 
 export const menuEntry=(key,ico,title,subtitle='',id='',cls='')=>`<button type="button" class="${cls}" ${act(key,id)}>${icon(ico,20)}<span>${esc(title)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</span>${icon('right',16)}</button>`
@@ -12,7 +13,7 @@ function settings() {
   openModal('设置与数据',`<div class="panel split"><div><b>${esc(S.book.name)}</b><span class="subtext">期初 ${S.book.base}　${S.book.assets.length} 个标的</span></div>${tag(S.portable?'随身版':S.local?'本机账本':'手机访问','pale')}</div>
   <div class="split theme-choices"><b>外观</b>${segment('appearance',[['system','跟随系统'],['light','浅色'],['dark','深色']],document.documentElement.dataset.appearance)}</div>
   <div class="menu">
-  ${S.local?menuEntry('books','book','账本管理','新建、切换或重命名账本'):''}
+  ${S.local?menuEntry('books','book','账本管理','新建、切换、重命名或删除账本'):''}
   ${menuEntry('targets','adjust','目标与规则','类别、占比、再平衡阈值和无风险利率')}
   ${S.book.assets.length?menuEntry('calibrate','edit','核对期初份额','根据开户或迁移日的实际份额校准'):''}
   ${menuEntry('sources','refresh','行情与手动报价')}
@@ -30,13 +31,34 @@ async function books(){
   const list=await api('books')
   if(S.dialog!==token)return
   const others=list.filter(b=>b.id!==bookID)
+  const canDelete=list.length>1
   openModal('账本管理',`
     ${S.book?`<div class="panel split"><div><b>${esc(S.book.name)}</b><small class="subtext">当前账本 · ${S.book.base} 起</small></div>
-      ${btn('rename-book','重命名','small-outline','edit')}</div>`:''}
-    ${others.length?`<div><h3>切换账本</h3><div class="menu">${others.map(b=>menuEntry('switch-book','book',b.name,
-      (b.base?b.base+' 起 · ':'')+(b.id?b.id.slice(-6):'初始账本'),b.id)).join('')}</div></div>`:''}
+      <div class="actions">${btn('rename-book','重命名','small-outline','edit')}${canDelete?iconBtn('delete-book','删除当前账本','trash',bookID,'danger-text'):''}</div></div>`:''}
+    ${others.length?`<div><h3>切换账本</h3><div class="stack tight">${others.map(b=>`<div class="book-line">
+      <button type="button" ${act('switch-book',b.id)}><span>${esc(b.name)}<small class="subtext">${(b.base?b.base+' 起 · ':'')+(b.id?b.id.slice(-6):'初始账本')}</small></span>${icon('right',16)}</button>
+      ${canDelete?iconBtn('delete-book','删除 '+b.name,'trash',b.id):''}</div>`).join('')}</div></div>`:''}
     ${note('每本账独立保存持仓、流水和历史版本。导入、导出和 WebDAV 同步只作用于当前账本。换账前请确认同步已完成。')}`,
     {size:'small',footer:btn('new-book','新建账本','primary','plus')})
+}
+async function deleteBookPrompt(id){
+  const list=await api('books')
+  const target=list.find(b=>b.id===id)
+  const fallback=list.find(b=>b.id!==id)
+  if(!target)throw Error('找不到该账本')
+  if(!fallback)throw Error('至少需保留一本账本')
+  const isCurrent=id===bookID
+  openModal('删除账本',`<div class="prose">永久删除账本「<b>${esc(target.name)}</b>」？</div>
+    ${note('该账本的全部持仓、流水、定投、待办和最近 30 版历史记录将被永久删除，无法恢复。已上传至 WebDAV 云端的备份不会被删除。','warn')}
+    ${isCurrent&&S.book?btn('backup','先导出当前账本备份','outline wide-action','download'):''}
+    <label class="checkline"><input name="confirmed" type="checkbox" required>我确认永久删除「${esc(target.name)}」</label>`,
+    {size:'small',ok:'确认删除',danger:true,back:books,submit:async()=>{
+      await api('books/delete',{id})
+      await clearCloudSlot(id).catch(()=>{})
+      if(isCurrent)return switchBook(fallback.id)
+      await books()
+      toast('账本「'+target.name+'」已删除')
+    }})
 }
 async function checkName(name,creating=false){
   if(!name)throw Error('请输入账本名称')
@@ -151,12 +173,12 @@ function sources() {
     <small>${a.kind==='money'?'万份收益 '+fmt(a.rate,4):'已公布 '+price(a.reported)}　${esc(a.published||'—')}</small>
     ${a.quote?`<small>${esc(a.quote.source)} ${price(a.price)}　${esc(a.quote.d)} ${esc(a.quote.t)}</small>`:a.kind==='fund' && a.published<today()?'<small>暂无当日估算，沿用已公布净值</small>':''}
     ${S.issues[a.key]?`<small class="warning">${esc(S.issues[a.key])}</small>`:''}</div>
-    ${a.kind!=='money'?btn('manual-price','补价','small-outline','',a.id):tag('按日计息')}</div>`).join('')||empty('没有已添加的标的')}</div>
+    ${a.kind!=='money'?btn('source-price','补价','small-outline','',a.id):tag('按日计息')}</div>`).join('')||empty('没有已添加的标的')}</div>
     ${note('开页时补齐历史，交易时段前台约每分钟检查一次报价。估值早于或等于已公布净值日期时不覆盖净值。货币基金按万份收益估算每日再投。')}
     ${note('行情查询只发送搜索词或代码。不会向行情源发送交易、金额或份额。')}`,
   {footer:btn('refresh-close','重新获取行情','primary','refresh')})
 }
-function manualPrice(id) {
+function manualPrice(id,back) {
   const a=S.view.assets.find(x=>x.id===id)
   const previous=S.book.prices.filter(p=>p.asset===id).sort((a,b)=>b.d.localeCompare(a.d))
   const digits=columnDigits(previous.map(p=>p.p),4)
@@ -164,12 +186,12 @@ function manualPrice(id) {
     <div class="fields">${dateField('d','报价日期') }${num('p','单价（元）',a.price||'','min="0.000001"')}</div>
     ${note('手动价格覆盖同日自动价格。后续有更新日期的行情时，将继续自动计价。')}
     ${previous.map(p=>`<div class="split"><span>${p.d}　${price(p.p,digits)}</span>${btn('remove-price','移除','link danger-text','',p.d)}</div>`).join('')}`,
-  {ok:'保存报价',back:()=>S.actions.asset(id),mount(form){
+  {ok:'保存报价',back:back||(()=>S.actions.asset(id)),mount(form){
     form.addEventListener('click',async e=>{
       const el=e.target.closest('[data-act="remove-price"]')
       if(el) {
         const b=copyBook();b.prices=b.prices.filter(p=>p.asset!==id || p.d!==el.dataset.id)
-        try{await save(b,'已移除手动报价')}catch(err){showError(err)}
+        try{await save(b,'已移除手动报价');manualPrice(id,back)}catch(err){showError(err)}
       }
     })
   },submit:async fd=>{
@@ -252,7 +274,7 @@ async function importFile(f,excel=false) {
     if(token!==S.dialog)return
     if(data?.format!=='sishi-1')throw new Error('请选择由四时导出的完整 JSON 备份')
   }
-  await previewImport(data,excel?'从工作簿迁移':'导入备份')
+  await previewImport(data,excel?'从工作簿迁移':'导入备份',()=>pickFile(excel))
 }
 function pickFile(excel=false) {
   const ios=/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1)
@@ -283,12 +305,12 @@ function pickFile(excel=false) {
         let data
         try{data=JSON.parse(text)}catch{throw new Error('粘贴的内容不是有效的 JSON，请确认已复制完整文件')}
         if(data?.format!=='sishi-1')throw new Error('请粘贴由四时导出的完整 JSON 备份')
-        await previewImport(data,'导入备份')
+        await previewImport(data,'导入备份',()=>pickFile(false))
       }catch(err){showError(err)}
     })
   }})
 }
-async function previewImport(data,title) {
+async function previewImport(data,title,back) {
   const token=S.dialog
   const {book:b,market,summary}=await prepareBackup(data)
   if(token!==S.dialog)return
@@ -302,7 +324,7 @@ async function previewImport(data,title) {
     ${pending?note(pending+' 项缺少期初净值，将暂按原市值保留，导入后请核对。','warn'):''}
     ${b.assets.some(a=>a.inferred)?note('工作簿没有实际份额，已按期初市值推算。请在导入后核对。'):''}
     ${S.book||S.damaged?note('确认后会替换当前账本'+(S.book?'「'+esc(S.book.name)+'」':'')+'，本机会保留原版副本。若已开启同步，此修改也会同步到 WebDAV。','warn'):''}`,
-    {ok:'确认导入',submit:async()=>{
+    {ok:'确认导入',back,submit:async()=>{
       const old=S.market,oldQuotes=S.quotes
       S.market=market;S.quotes={}
       try {
@@ -320,10 +342,11 @@ function quit() {
   },true,settings)
 }
 
-setActions({settings,books,'rename-book':renameBook,'new-book':()=>targets(true,true),'switch-book':id=>switchBook(id),
+setActions({settings,books,'rename-book':renameBook,'new-book':()=>targets(true,true),'switch-book':id=>switchBook(id),'delete-book':deleteBookPrompt,
   targets:()=>targets(),new:()=>targets(true),method,calibrate,threshold,sources,share,
   backup,previous,restore:()=>pickFile(),excel:()=>pickFile(true),exit:quit,
-  'manual-price':manualPrice,'preview-backup':async name=>previewImport({book:await api('backups?name='+encodeURIComponent(name))},'恢复此版本'),
+  'manual-price':id=>manualPrice(id),'source-price':id=>manualPrice(id,sources),
+  'preview-backup':async name=>previewImport({book:await api('backups?name='+encodeURIComponent(name))},'恢复此版本',previous),
   'refresh-close':()=>{closeModal();return S.actions.refresh()},
   'copy-share':async()=>{
     const input=$('input[name=link]',modal())

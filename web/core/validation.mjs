@@ -68,7 +68,7 @@ export function validate(book, end = today()) {
   for(const list of [orders,sells])for(const o of list){
     const selling=list===sells
     check(!eventIDs.has(o.id)&&eligible.has(o.asset)&&!o.batch&&
-      isDate(o.d)&&o.d>=book.base&&(!last||o.d>last)&&(o.navRule==='exact'||o.d<=today())&&rules.includes(o.navRule)&&
+      isDate(o.d)&&o.d>=book.base&&(!last||o.d>last)&&(o.navRule==='exact'||o.d<=end)&&rules.includes(o.navRule)&&
       validNum(o.fee,0)&&round(o.fee)===o.fee&&
       typeof o.outside==='boolean'&&o.price==null&&
       (o.note==null||typeof o.note==='string'&&o.note.length<=300),selling?'卖出待办的标的、日期或手续费无效':'买入待办的标的、日期或金额无效')

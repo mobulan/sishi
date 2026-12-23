@@ -46,6 +46,7 @@ function actual() {
     return {...r,dd:peak>0?r.nav/peak-1:0}
   })
   const list=monthly(rows).reverse()
+  const maxMonth=Math.max(0.05,...list.map(r=>Math.abs(r.growth||0)))
   const get=drawdown?r=>r.dd:r=>first.nav>0?r.nav/first.nav-1:0
   const data=[{label:drawdown?'回撤':'区间收益率',get,color:drawdown?'var(--risk)':'var(--curve)',format:v=>pct(v,!drawdown)}]
   return `<div class="research-grid">
@@ -62,7 +63,7 @@ function actual() {
       <div class="section-heading"><h2>月度表现</h2><span class="hint">首尾月份按区间统计</span></div>
       <div class="month-row row-label"><span>月份</span><span>收益率</span><span>投资盈亏（元）</span><span>净流入（元）</span><span>月末资产（元）</span></div>
       ${list.map(r=>`<div class="month-row">
-        <b>${r.month}</b><span class="month-return ${trend(r.growth)}"><span>${pct(r.growth,true)}</span><span class="bar-rail"><i style="width:${Math.max(.3,Math.min(50,Math.abs(r.growth)*420))}%;${r.growth>0?'left':'right'}:50%"></i></span></span>
+        <b>${r.month}</b><span class="month-return ${trend(r.growth)}"><span>${pct(r.growth,true)}</span><span class="bar-rail">${Number.isFinite(r.growth)&&Math.abs(r.growth)>1e-6?`<i style="width:${Math.max(2,Math.min(50,Math.abs(r.growth)/maxMonth*50))}%;${r.growth>0?'left':'right'}:50%"></i>`:''}</span></span>
         <span class="${trend(r.pnl)}">${money(r.pnl,true)}</span><span>${money(r.flow,true)}</span><span>${money(r.total)}</span></div>`).join('')}
     </section>
     <div class="below-note">区间收益已扣除外部资金流的影响。${last.estimated?'当前曲线含当日估算，波动率与夏普只取已完成的观察期。':''}迁移前的净流入按原表本金变化近似。</div>`

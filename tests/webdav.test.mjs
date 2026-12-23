@@ -125,7 +125,7 @@ test('缺少父目录时 GET 返回 409，创建目录后必须重读，重复�
     assert.equal(method,'PUT')
     if(url.endsWith('ledger-v1.bin'))assert.ok(files.has(root+'SiShi/writing-v1.lock'))
     files.set(url,body)
-    return respond(201)
+    return respond(url.endsWith('.tmp')?204:201)
   },root,auth,opts)
   assert.equal((await call({})).status,404)
   assert.ok(folder)
@@ -156,4 +156,15 @@ test('可选中转限制来源、目标和请求头，预检、创建和读取�
   assert.equal(res.headers.get('X-Sishi-Tag'),'"a"')
   assert.equal(res.headers.get('Authorization'),null)
   assert.deepEqual(new Uint8Array(await res.arrayBuffer()),data)
+  // Subdirectories and multi-directory DAV_URL lists work; traversal and sibling prefixes are blocked.
+  const sub=root+'book2/'
+  const multiSend=async(url,{method})=>new Response(method==='GET'?data:null,{status:method==='GET'?200:204})
+  const multiReq=(hdr,davUrl)=>handle(new Request('https://worker.example/sishi',{
+    method:'POST',headers:{Origin:'https://mobulan.github.io',Authorization:auth,...hdr}
+  }),{DAV_URL:davUrl},multiSend)
+  assert.equal((await multiReq({'X-Sishi-Root':sub},root)).status,200)
+  assert.equal((await multiReq({'X-Sishi-Root':'https://other.example/alt/'},root+', https://other.example/alt/')).status,200)
+  for(const bad of ['https://example.test:8443/files/alice2/',root+'../bob/',root+'%2e%2e/bob/','https://evil.example/files/alice/']){
+    assert.equal((await multiReq({'X-Sishi-Root':bad},root)).status,421,bad)
+  }
 })
