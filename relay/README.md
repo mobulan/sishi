@@ -15,7 +15,7 @@
 可在自己的 [Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) 账户内使用免费额度。可用性、区域网络和额度由服务商决定。中转会处理 WebDAV 用户名、密码、目录和密文。只用自己控制的中转，建议创建仅有目标目录读写权的专用凭据。口令和明文账本不会发送给中转。
 
 1. 随身版展开「设置个人中转」，下载脚本。在 Workers 控制台新建 Worker，将脚本完整粘贴到代码编辑器并部署。源码构建后也可直接使用 `dist/sishi-webdav-worker.mjs`。若用 Wrangler，在仓库根目录运行 `npx wrangler deploy --config relay/wrangler.toml`。
-2. 在 Worker 设置中添加变量 `DAV_URL`，填与应用相同的 HTTPS 目录地址，例如 `https://example.org/dav/me/`。使用其他站点发布四时时，另设 `APP_ORIGIN` 为完整网页来源（协议、域名及非默认端口，不带目录和末尾斜杠）。保存并重新部署。不在源码、变量或日志中填写账户密码，不开启请求头记录。
+2. 在 Worker 设置中添加变量 `DAV_URL`，填与应用相同的 HTTPS 目录地址，例如 `https://example.org/dav/me/`。多账本用户可将 `DAV_URL` 设为上级目录（自动允许其子目录）或用逗号分隔多个目录地址，单个中转即可服务多本账。使用其他站点发布四时时，另设 `APP_ORIGIN` 为完整网页来源（协议、域名及非默认端口，不带目录和末尾斜杠）。保存并重新部署。不在源码、变量或日志中填写账户密码，不开启请求头记录。
 3. 在随身版「个人中转地址」中填自己的 HTTPS Worker 域名。四时将请求其 `/sishi` 路由。每台设备分别填写 WebDAV 凭据与相同的加密口令。
 4. Worker 只转发到配置的目录，要求每次请求提供 WebDAV 凭据。来源检查不能替代身份验证。个人中转不要作为公共服务开放给其他人。停用后可删除 Worker 并撤销专用凭据。
 
